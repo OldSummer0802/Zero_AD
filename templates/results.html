@@ -1,0 +1,505 @@
+<!--
+    零样本故障检测系统 - 检测结果页
+    页面功能：展示故障检测的结果列表，支持筛选、排序、分页、统计图表和Excel导出
+    整体结构：
+        - 页面头部（page-header）：标题、导出按钮、返回首页
+        - Tab切换栏（tab-bar）：全部/异常/正常/统计图表
+        - 筛选排序栏（filter-sort-bar）：置信度筛选、关键词搜索、排序方式
+        - 统计图表区域（stats-container）：总数统计卡片、饼图、柱状图
+        - 检测结果列表（results-list）：缩略图+文件名+状态+置信度+描述
+        - 分页组件（pagination）：上一页/页码/下一页/跳转
+    结果列表渲染逻辑：
+        1. 从后端获取detectionResults数据
+        2. 根据Tab、置信度、关键词进行筛选
+        3. 根据排序方式排序
+        4. 分页渲染，每页10条
+        5. 点击条目跳转到详情页
+    缩略图显示原图的设计原因：
+        - 直接显示原图可直观看到检测效果，便于快速识别异常
+        - 原图加载失败时自动隐藏，不影响列表布局
+        - 点击进入详情页可查看更大图和检测框细节
+--><!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>零样本故障检测-检测结果</title>
+    <link rel="stylesheet" href="/static/css/results.css">
+    <script src="../static/js/echarts.min.js"></script>
+    <script src="../static/js/xlsx.full.min.js"></script>
+</head>
+
+<body>
+    <div class="container">
+        <!-- 页面头部区域：显示页面标题、导出Excel按钮和返回首页链接 -->
+        <div class="page-header">
+            <h1>检测结果</h1>
+            <div class="header-actions">
+                <button class="export-btn" id="exportBtn">导出Excel</button>
+                <a href="/" class="back-btn">返回首页</a>
+            </div>
+        </div>
+
+        <!-- Tab切换栏：在全部/异常/正常/统计图表四个视图间切换 -->
+        <div class="tab-bar">
+            <button class="tab-button active" data-tab="all">全部</button>
+            <button class="tab-button" data-tab="abnormal">异常</button>
+            <button class="tab-button" data-tab="normal">正常</button>
+            <button class="tab-button" data-tab="stats">统计图表</button>
+        </div>
+
+        <!-- 筛选排序工具栏：置信度筛选、关键词搜索、排序方式选择、重置按钮 -->
+        <div class="filter-sort-bar" id="filterSortBar">
+            <div class="filter-group">
+                <label>置信度≥：</label>
+                <input type="number" class="confidence-filter" id="confidenceFilter" min="0" max="1" step="0.01"
+                    value="0">
+            </div>
+            <div class="filter-group">
+                <label>关键词：</label>
+                <input type="text" id="keywordFilter" placeholder="文件名/检测描述">
+            </div>
+            <div class="filter-group">
+                <label>排序：</label>
+                <select id="sortSelect">
+                    <option value="confidence-desc">置信度高→低</option>
+                    <option value="confidence-asc">置信度低→高</option>
+                    <option value="name-asc">文件名A→Z</option>
+                    <option value="name-desc">文件名Z→A</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <button class="back-btn" id="resetFilterBtn">重置</button>
+            </div>
+        </div>
+
+        <!-- 统计图表区域：展示检测数量统计卡片、状态分布饼图、置信度分布柱状图 -->
+        <div class="stats-container" id="statsContainer">
+            <div class="stats-grid">
+                <div class="stats-card">
+                    <h3>总检测数量</h3>
+                    <div class="value" id="totalCount">0</div>
+                </div>
+                <div class="stats-card abnormal">
+                    <h3>异常数量</h3>
+                    <div class="value" id="abnormalCount">0</div>
+                </div>
+                <div class="stats-card normal">
+                    <h3>正常数量</h3>
+                    <div class="value" id="normalCount">0</div>
+                </div>
+                <div class="stats-card">
+                    <h3>异常占比</h3>
+                    <div class="value" id="abnormalRate">0%</div>
+                </div>
+            </div>
+            <div class="charts-wrapper">
+                <div class="chart-item" id="pieChart"></div>
+                <div class="chart-item" id="barChart"></div>
+            </div>
+        </div>
+
+        <!-- 检测结果列表区域：由JS根据后端返回结果动态渲染，展示缩略图、文件名、状态、置信度和描述 -->
+        <div class="results-list" id="resultsList"></div>
+
+        <!-- 分页组件：上一页、页码按钮、下一页、总页数信息、页码跳转 -->
+        <div class="pagination" id="pagination">
+            <button class="pagination-btn" id="prevPageBtn" disabled>上一页</button>
+            <div id="pageNumberBtns"></div>
+            <button class="pagination-btn" id="nextPageBtn" disabled>下一页</button>
+            <span class="pagination-info" id="paginationInfo">共 0 页</span>
+            <div class="page-jump">
+                <input type="number" id="pageJumpInput" min="1" placeholder="跳转页码">
+                <button id="pageJumpBtn">跳转</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 后端返回的检测结果数据，通过Jinja模板的tojson过滤器转换为前端可解析的JSON格式
+        const detectionResults = {{ results| tojson }};
+        // 检测批次时间戳，用于标识本次检测
+        const timestamp = "{{ timestamp }}";
+        // 当前选中的Tab页（all/abnormal/normal/stats）
+        let currentTab = "all";
+        // 当前页码
+        let currentPage = 1;
+        // 每页显示的结果数量
+        const pageSize = 10;
+        // 筛选排序后的结果副本，避免污染原始数据
+        let filteredResults = [...detectionResults];
+        // ECharts饼图和柱状图实例
+        let pieChart = null;
+        let barChart = null;
+
+        /**
+         * 防抖函数：用于限制函数执行频率，避免频繁触发
+         * @param {Function} fn - 需要防抖的函数
+         * @param {number} delay - 延迟时间（毫秒），默认200ms
+         * @returns {Function} 防抖后的函数
+         */
+        function debounce(fn, delay = 200) {
+            let timer = null;
+            return function () {
+                clearTimeout(timer);
+                timer = setTimeout(() => fn.apply(this, arguments), delay);
+            };
+        }
+        /**
+         * 安全初始化ECharts图表
+         * 捕获异常避免图表加载失败影响页面其他功能
+         */
+        function initChartsSafe() {
+            try {
+                const pieDom = document.getElementById('pieChart');
+                const barDom = document.getElementById('barChart');
+                if (!pieDom || !barDom) return;
+
+                pieDom.style.display = 'block';
+                barDom.style.display = 'block';
+
+                if (!pieChart) pieChart = echarts.init(pieDom);
+                if (!barChart) barChart = echarts.init(barDom);
+
+                pieChart.resize();
+                barChart.resize();
+            } catch (e) {
+                console.error("图表初始化失败", e);
+            }
+        }
+        /**
+         * 获取置信度分布数据
+         * 将检测结果按置信度区间（0-20%、20-40%、40-60%、60-80%、80-100%）统计数量
+         * @returns {Array} 各区间的名称和数量数组
+         */
+        function getConfidenceDistribution() {
+            const ranges = [
+                { name: '0-20%', count: 0 },
+                { name: '20-40%', count: 0 },
+                { name: '40-60%', count: 0 },
+                { name: '60-80%', count: 0 },
+                { name: '80-100%', count: 0 }
+            ];
+            detectionResults.forEach(item => {
+                const conf = parseFloat(item.confidence);
+                if (isNaN(conf)) return;
+                if (conf >= 0 && conf < 0.2) ranges[0].count++;
+                else if (conf >= 0.2 && conf < 0.4) ranges[1].count++;
+                else if (conf >= 0.4 && conf < 0.6) ranges[2].count++;
+                else if (conf >= 0.6 && conf < 0.8) ranges[3].count++;
+                else if (conf >= 0.8 && conf <= 1) ranges[4].count++;
+            });
+            return ranges;
+        }
+        /**
+         * 更新统计数据和图表
+         * 计算总数、异常数、正常数、异常占比，并更新饼图和柱状图
+         */
+        function updateStatsAndCharts() {
+            const total = detectionResults.length;
+            const abnormal = detectionResults.filter(r => r.status === "异常").length;
+            const normal = total - abnormal;
+            const rate = total ? ((abnormal / total) * 100).toFixed(2) : 0;
+
+            document.getElementById("totalCount").innerText = total;
+            document.getElementById("abnormalCount").innerText = abnormal;
+            document.getElementById("normalCount").innerText = normal;
+            document.getElementById("abnormalRate").innerText = rate + "%";
+
+            initChartsSafe();
+            if (!pieChart || !barChart) return;
+
+            // 状态分布饼图配置
+            const pieOption = {
+                title: { text: '检测状态分布', left: 'center', textStyle: { fontSize: 18 } },
+                tooltip: { trigger: "item", formatter: "{b}：{c} 条 ({d}%)" },
+                legend: { orient: "horizontal", bottom: 10, left: 'center' },
+                color: ["#ea4335", "#34a853"],
+                series: [{
+                    name: "检测结果",
+                    type: "pie",
+                    radius: ["30%", "70%"],
+                    center: ['50%', '40%'],
+                    data: [
+                        { value: abnormal, name: "异常" },
+                        { value: normal, name: "正常" }
+                    ],
+                    label: { fontSize: 12, formatter: "{b}: {c}条" }
+                }]
+            };
+
+            // 置信度分布柱状图配置
+            const confidenceData = getConfidenceDistribution();
+            const barOption = {
+                title: { text: '置信度分布', left: 'center', textStyle: { fontSize: 16 } },
+                tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+                grid: { left: '3%', right: '4%', bottom: '10%', containLabel: true },
+                xAxis: { type: "category", data: confidenceData.map(item => item.name) },
+                yAxis: { type: "value", name: "数量" },
+                color: ["#1a73e8"],
+                series: [{
+                    name: "文件数量",
+                    type: "bar",
+                    barWidth: "60%",
+                    data: confidenceData.map(item => item.count),
+                    label: { show: true, position: "top", fontSize: 11 }
+                }]
+            };
+
+            pieChart.setOption(pieOption, true);
+            barChart.setOption(barOption, true);
+        }
+        /**
+         * 渲染检测结果列表
+         * 根据当前页码和筛选后的数据，动态生成结果卡片
+         * 点击卡片跳转到对应详情页
+         */
+        function renderList() {
+            const el = document.getElementById("resultsList");
+            el.innerHTML = "";
+            const start = (currentPage - 1) * pageSize;
+            const pageData = filteredResults.slice(start, start + pageSize);
+            // 无数据时显示空状态
+            if (pageData.length === 0) {
+                el.innerHTML = `<div class="empty-state">暂无检测结果</div>`;
+                return;
+            }
+            // 遍历当前页数据，生成结果项
+            pageData.forEach(item => {
+                const statusClass = item.status === "异常" ? "status-abnormal" : "status-normal";
+                const img = item.imagePath || `/uploads/${timestamp}/aim_detect/${item.fileName}`;
+                const div = document.createElement("div");
+                div.className = "result-item";
+                div.innerHTML = `
+                    <img src="${img}" class="thumbnail" onerror="this.style.display='none'">
+                    <div class="result-content">
+                        <div class="result-title">${item.fileName}<span class="${statusClass}">${item.status}</span></div>
+                        <div class="result-confidence">置信度：${item.confidence}</div>
+                        <div class="result-description">${item.description}</div>
+                    </div>
+                `;
+                // 点击跳转到详情页
+                div.onclick = () => location.href = `/detail/${timestamp}/${item.id}`;
+                el.appendChild(div);
+            });
+        }
+        /**
+         * 切换Tab页
+         * @param {string} tab - Tab标识（all/abnormal/normal/stats）
+         */
+        function switchTab(tab) {
+            currentTab = tab;
+            // 更新Tab按钮激活状态
+            document.querySelectorAll(".tab-button").forEach(b => b.classList.remove("active"));
+            document.querySelector(`[data-tab="${tab}"]`).classList.add("active");
+
+            // 统计图表Tab与列表Tab显示不同的内容
+            const isStats = tab === "stats";
+            const statsContainer = document.getElementById("statsContainer");
+            statsContainer.classList.toggle("active", isStats);
+            // 统计页隐藏筛选栏、结果列表和分页
+            document.getElementById("filterSortBar").style.display = isStats ? "none" : "flex";
+            document.getElementById("resultsList").style.display = isStats ? "none" : "flex";
+            document.getElementById("pagination").style.display = isStats ? "none" : "flex";
+
+            if (isStats) {
+                // 延迟初始化图表，确保DOM已渲染
+                setTimeout(() => {
+                    initChartsSafe();
+                    updateStatsAndCharts();
+                }, 50);
+            } else {
+                // 切换到列表页时重新筛选排序
+                filterAndSortResults();
+            }
+        }
+        /**
+         * 渲染分页组件
+         * 计算总页数，生成分页按钮，处理页码显示逻辑（当前页前后各2页）
+         */
+        function renderPagination() {
+            const totalPages = Math.ceil(filteredResults.length / pageSize);
+            const info = document.getElementById("paginationInfo");
+            info.innerText = `共 ${totalPages} 页，当前第 ${currentPage} 页`;
+
+            // 无数据时隐藏分页
+            if (totalPages === 0) {
+                document.getElementById("pagination").style.display = "none";
+                return;
+            } else {
+                document.getElementById("pagination").style.display = "flex";
+            }
+
+            // 上一页/下一页按钮禁用状态
+            document.getElementById("prevPageBtn").disabled = currentPage === 1;
+            document.getElementById("nextPageBtn").disabled = currentPage >= totalPages;
+
+            const pageBtns = document.getElementById("pageNumberBtns");
+            pageBtns.innerHTML = "";
+
+            // 计算页码显示范围（当前页前后各2页）
+            let startPage = Math.max(1, currentPage - 2);
+            let endPage = Math.min(totalPages, currentPage + 2);
+
+            // 确保显示5个页码（如果总页数足够）
+            if (endPage - startPage < 4) {
+                if (startPage === 1) endPage = Math.min(5, totalPages);
+                else if (endPage === totalPages) startPage = Math.max(1, totalPages - 4);
+            }
+
+            /**
+             * 添加页码按钮
+             * @param {number} num - 页码
+             */
+            function addBtn(num) {
+                const btn = document.createElement("button");
+                btn.className = `pagination-btn ${num === currentPage ? "active" : ""}`;
+                btn.innerText = num;
+                btn.onclick = () => {
+                    currentPage = num;
+                    renderPagination();
+                    renderList();
+                };
+                pageBtns.appendChild(btn);
+            }
+
+            /**
+             * 添加省略号
+             */
+            function addDot() {
+                const span = document.createElement("span");
+                span.style.padding = "0 6px";
+                span.style.color = "#888";
+                span.innerText = "...";
+                pageBtns.appendChild(span);
+            }
+
+            // 第一页和前面的省略号
+            if (startPage > 1) {
+                addBtn(1);
+                if (startPage > 2) addDot();
+            }
+
+            // 中间页码
+            for (let i = startPage; i <= endPage; i++) addBtn(i);
+
+            // 最后一页和后面的省略号
+            if (endPage < totalPages) {
+                if (endPage < totalPages - 1) addDot();
+                addBtn(totalPages);
+            }
+
+            document.getElementById("pageJumpInput").max = totalPages;
+        }
+        /**
+         * 处理页码跳转
+         * 验证输入的页码是否合法，合法则跳转到对应页
+         */
+        function handlePageJump() {
+            const totalPages = Math.ceil(filteredResults.length / pageSize);
+            const val = parseInt(document.getElementById("pageJumpInput").value);
+            if (isNaN(val) || val < 1 || val > totalPages) {
+                alert(`请输入 1-${totalPages} 之间的页码`);
+                return;
+            }
+            currentPage = val;
+            renderPagination();
+            renderList();
+            document.getElementById("pageJumpInput").value = "";
+        }
+        /**
+         * 筛选和排序检测结果
+         * 根据当前Tab、置信度阈值、关键词进行筛选，然后按选择的方式排序
+         * 结果存入filteredResults并重置为第一页
+         */
+        function filterAndSortResults() {
+            const conf = parseFloat(document.getElementById("confidenceFilter").value) || 0;
+            const keyword = document.getElementById("keywordFilter").value.toLowerCase().trim();
+            const sort = document.getElementById("sortSelect").value;
+            let data = [...detectionResults];
+
+            // 按状态筛选
+            if (currentTab === "abnormal") data = data.filter(i => i.status === "异常");
+            if (currentTab === "normal") data = data.filter(i => i.status === "正常");
+            // 按置信度筛选
+            data = data.filter(i => i.confidence >= conf);
+
+            // 按关键词筛选（匹配文件名或描述）
+            if (keyword) {
+                const lowKey = keyword.toLowerCase(); // 关键词统一小写
+                data = data.filter(i =>
+                    i.fileName.toLowerCase().includes(lowKey) ||
+                    i.description.toLowerCase().includes(lowKey)
+                );
+            }
+
+            // 排序
+            if (sort === "confidence-desc") data.sort((a, b) => b.confidence - a.confidence);
+            if (sort === "confidence-asc") data.sort((a, b) => a.confidence - b.confidence);
+            if (sort === "name-asc") data.sort((a, b) => a.fileName.localeCompare(b.fileName));
+            if (sort === "name-desc") data.sort((a, b) => b.fileName.localeCompare(a.fileName));
+
+            filteredResults = data;
+            currentPage = 1;
+            renderPagination();
+            renderList();
+        }
+        // 导出Excel按钮点击事件：将检测结果导出为Excel文件
+        document.getElementById("exportBtn").onclick = () => {
+            const excelData = detectionResults.map(i => ({
+                ID: i.id,
+                文件名: i.fileName,
+                状态: i.status,
+                置信度: i.confidence,
+                描述: i.description
+            }));
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(excelData);
+            XLSX.utils.book_append_sheet(wb, ws, "检测结果");
+            XLSX.writeFile(wb, `检测报告_${timestamp}.xlsx`);
+        };
+        // 窗口大小变化时重新调整图表大小（防抖处理）
+        window.addEventListener('resize', debounce(() => {
+            if (pieChart) pieChart.resize();
+            if (barChart) barChart.resize();
+        }));
+        // 页面加载完成后初始化：绑定各组件事件
+        window.onload = function () {// onload指定DOM加载完毕进行绑定
+            switchTab("all");
+
+            // 筛选排序事件绑定
+            document.getElementById("confidenceFilter").oninput = filterAndSortResults;
+            document.getElementById("keywordFilter").oninput = filterAndSortResults;
+            document.getElementById("sortSelect").onchange = filterAndSortResults;
+            document.getElementById("resetFilterBtn").onclick = () => {
+                document.getElementById("confidenceFilter").value = 0;
+                document.getElementById("keywordFilter").value = "";
+                document.getElementById("sortSelect").value = "confidence-desc";
+                filterAndSortResults();
+            };
+
+            // 分页事件绑定
+            document.getElementById("prevPageBtn").onclick = () => {
+                if (currentPage > 1) { currentPage--; renderPagination(); renderList(); }
+            };
+            document.getElementById("nextPageBtn").onclick = () => {
+                const total = Math.ceil(filteredResults.length / pageSize);
+                if (currentPage < total) { currentPage++; renderPagination(); renderList(); }
+            };
+
+            // Tab切换事件绑定
+            document.querySelectorAll(".tab-button").forEach(btn => {
+                btn.onclick = () => switchTab(btn.dataset.tab);
+            });
+
+            // 页码跳转事件绑定
+            document.getElementById("pageJumpBtn").onclick = handlePageJump;
+            document.getElementById("pageJumpInput").addEventListener("keydown", (e) => {
+                if (e.key === "Enter") handlePageJump();
+            });
+        };
+    </script>
+</body>
+
+</html>

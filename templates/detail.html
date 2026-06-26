@@ -1,0 +1,534 @@
+<!--
+    零样本故障检测系统 - 检测详情页
+    页面功能：展示单张图片的详细检测结果，支持图像缩放、亮度/对比度调节、人工画框和三种复核操作
+    整体结构：
+        - 顶部返回栏（back-bar）：返回上一页、返回首页
+        - 主体内容卡片（content-card）
+            - 左侧图像区域（image-panel）：
+                - 图像显示区（image-box）：原图 + Canvas画框层
+                - 图像控制栏（img-controls）：全屏、亮度、对比度、画框模式、清空框选
+            - 右侧信息区域（info-panel）：
+                - 信息头部（info-header）：状态图标和标题
+                - 详细信息行（info-rows-container）：判定类型、置信度、检测依据、检测方法、检测时间、文件名
+                - 操作提示（tips-row）
+                - 人工复核按钮（review-buttons）：确认/漏报/误报
+    Canvas绘图坐标系说明：
+        - 使用相对比例坐标（xRatio/yRatio/wRatio/hRatio）存储框选位置
+        - xRatio/yRatio：框左上角相对于画布宽度/高度的比例（0~1）
+        - wRatio/hRatio：框的宽度/高度相对于画布宽度/高度的比例（0~1）
+        - 好处：画布缩放、窗口大小变化时，检测框位置始终准确，不会漂移
+    检测框颜色约定：
+        - 黄色（#FFD700）：AI检测结果框
+        - 红色（#FF0000）：人工画框（用户手动标注）
+    人工画框交互逻辑：
+        1. 点击"开启画框"按钮进入画框模式，鼠标变为十字形
+        2. 在图像上按住鼠标左键拖动，绘制矩形框
+        3. 松开鼠标完成一个框的绘制，框以红色显示
+        4. 可绘制多个框，点击"清空框选"可清除所有人工框
+        5. 再次点击"关闭画框"退出画框模式
+    三种复核操作的业务含义：
+        - 确认（confirm）：认可AI检测结果，将该样本确认为故障并存入故障库
+        - 漏报（miss）：AI未检测出但实际存在故障，用户手动画框标注漏检区域，存入漏报库
+        - 误报（false）：AI误判为故障实际正常，标记为误报并存入误报库，用于优化模型
+--><!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>零样本故障检测-检测详情</title>
+    <link rel="stylesheet" href="/static/css/detail.css">
+</head>
+
+<body>
+    <div class="page-container">
+        <!-- 顶部导航返回栏：提供返回上一页和返回首页的快捷操作 -->
+        <div class="back-bar">
+            <button class="back-btn" onclick="goBack()">上一页</button>
+            <button class="home-btn" onclick="goHome()">首页</button>
+        </div>
+
+        <div class="content-card">
+            <!-- 左侧图像展示区域：显示检测图像、Canvas画框层、图像控制工具栏 -->
+            <div class="image-panel">
+                <!-- 图像显示容器：包含原图和Canvas画框层，支持滚轮缩放 -->
+                <div class="image-box" id="imageBox">
+                    <div class="img-wrapper" id="imgWrapper">
+                        <img id="detailImg" src="{{ result.imagePath }}" alt="检测图像">
+                        <canvas id="drawCanvas"></canvas>
+                    </div>
+                </div>
+
+                <!-- 图像控制工具栏：全屏查看、亮度调节、对比度调节、画框模式切换、清空框选 -->
+                <div class="img-controls">
+                    <button class="ctrl-btn success" onclick="toggleFullscreen()" id="fullscreenBtn">全屏查看</button>
+
+                    <div class="adjust-item">
+                        <label>亮度：</label>
+                        <input type="number" id="brightness" value="100" min="0" max="200" onchange="adjustImage()">
+                        <span>%</span>
+                    </div>
+                    <div class="adjust-item">
+                        <label>对比度：</label>
+                        <input type="number" id="contrast" value="100" min="0" max="200" onchange="adjustImage()">
+                        <span>%</span>
+                    </div>
+
+                    <button class="ctrl-btn" onclick="toggleDrawMode()">
+                        <span id="drawText">开启画框</span>
+                    </button>
+                    <button class="ctrl-btn danger" onclick="clearRects()">清空框选</button>
+                </div>
+            </div>
+
+            <!-- 右侧信息展示区域：显示检测结果详情和人工复核操作按钮 -->
+            <div class="info-panel">
+                <div class="info-header">
+                    <div class="header-icon">
+                        {% if result.status == '异常' %}
+                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ea4335" stroke-width="2">
+                                <path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                            </svg>
+                        {% else %}
+                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#34a853" stroke-width="2">
+                                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                                <polyline points="22 4 12 14.01 9 11.01"/>
+                            </svg>
+                        {% endif %}
+                    </div>
+                    <div class="header-text">
+                        <div class="header-title">检测详情</div>
+                        <div class="header-subtitle">样本分析报告</div>
+                    </div>
+                </div>
+
+                <div class="info-divider"></div>
+
+                <div class="info-rows-container">
+                    <div class="info-row">
+                        <div class="info-label">判定类型</div>
+                        <div class="info-value">
+                            <span class="status-badge {{ 'badge-abnormal' if result.status == '异常' else 'badge-normal' }}">
+                                {{ result.status }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="info-row">
+                        <div class="info-label">置信度</div>
+                        <div class="info-value confidence-text">{{ "%.2f"|format(result.confidence * 100) }}%</div>
+                        <div class="confidence-bar">
+                            <div class="confidence-fill" style="width: {{ result.confidence * 100 }}%; background: {{ '#ea4335' if result.confidence > 0.7 else '#fbbc05' if result.confidence > 0.4 else '#34a853' }}"></div>
+                        </div>
+                    </div>
+
+                    <div class="info-row">
+                        <div class="info-label">检测判断依据</div>
+                        <div class="info-value desc-text">{{ result.description }}</div>
+                    </div>
+
+                    <div class="info-row">
+                        <div class="info-label">检测方法</div>
+                        <div class="info-value">
+                            {% if result.method %}
+                                <span class="method-tag">{{ result.method }}</span>
+                            {% else %}
+                                -
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="info-row">
+                        <div class="info-label">检测时间</div>
+                        <div class="info-value">{{ result.detectTime }}</div>
+                    </div>
+
+                    <div class="info-row">
+                        <div class="info-label">文件名</div>
+                        <div class="info-value file-text">{{ result.fileName }}</div>
+                    </div>
+
+                    <div class="info-divider"></div>
+
+                    <div class="info-row tips-row">
+                        <div class="tips-icon">💡</div>
+                        <div class="tips-content">
+                            <div class="tips-title">操作提示</div>
+                            <div class="tips-text">确认：确认故障并入库；漏报：标记漏检区域后入库；误报：标记为误检入库</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 人工复核操作按钮区域：三种复核操作 - 确认/漏报/误报 -->
+                <div class="review-buttons">
+                    <button class="review-btn btn-confirm" onclick="submitReview('confirm')">
+                        <span class="btn-icon">✓</span>确认
+                    </button>
+                    <button class="review-btn btn-miss" onclick="submitReview('miss')">
+                        <span class="btn-icon">⚠️</span>漏报
+                    </button>
+                    <button class="review-btn btn-false" onclick="submitReview('false')">
+                        <span class="btn-icon">✗</span>误报
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ========== 全局变量 ==========
+        // 检测批次时间戳
+        const TIMESTAMP = "{{ timestamp }}";
+        // 当前检测结果数据，由后端Jinja模板渲染
+        const RESULT_DATA = {
+            fileName: "{{ result.fileName }}",
+            status: "{{ result.status }}",
+            confidence: {{ result.confidence }},
+            description: "{{ result.description }}",
+            imagePath: "{{ result.imagePath }}",
+            bboxes: {{ result.bboxes | tojson }},
+            method: "{{ result.method }}"
+        };
+        // 图像缩放控制变量
+        let scale = 1;
+        const minScale = 0.5;
+        const maxScale = 3;
+        const scaleStep = 0.1;
+        // 画框控制变量
+        // drawMode：是否处于画框模式
+        let drawMode = false;
+        // rectList：人工画框列表，使用相对比例坐标存储，永久不漂移
+        // 每个元素包含 xRatio, yRatio, wRatio, hRatio（0~1的比例值）
+        let rectList = []; // 相对比例坐标，永久不漂移
+        let startX, startY;
+        let canvas, ctx;
+        // 图像显示相关DOM元素
+        let imgEl = null;
+        let wrapperEl = null;
+        let imageBoxEl = null;
+        let fullscreenBtn = null;
+
+        // ========== 导航功能 ==========
+        /**
+         * 返回上一页
+         */
+        function goBack() { window.history.back(); }
+        /**
+         * 返回首页
+         */
+        function goHome() { window.location.href = "/"; }
+
+        // ========== 页面初始化 ==========
+        /**
+         * 页面初始化函数
+         * 获取DOM元素，绑定图片加载事件，初始化画布和事件
+         */
+        function init() {
+            imgEl = document.getElementById('detailImg');
+            wrapperEl = document.getElementById('imgWrapper');
+            imageBoxEl = document.getElementById('imageBox');
+            canvas = document.getElementById('drawCanvas');
+            ctx = canvas.getContext('2d');
+            fullscreenBtn = document.getElementById('fullscreenBtn');
+            // 图片加载完成后初始化画布和绑定事件
+            imgEl.onload = function () {
+                initCanvas();
+                bindEvents();
+            };
+
+            // 如果图片已缓存完成，直接初始化
+            if (imgEl.complete) {
+                initCanvas();
+                bindEvents();
+            }
+        }
+
+        // ========== 画布初始化 ==========
+        /**
+         * 初始化Canvas画布
+         * 将Canvas尺寸设置为与图片显示尺寸一致，并重新绘制所有检测框
+         */
+        function initCanvas() {
+            canvas.width = imgEl.offsetWidth;
+            canvas.height = imgEl.offsetHeight;
+            canvas.style.width = imgEl.offsetWidth + 'px';
+            canvas.style.height = imgEl.offsetHeight + 'px';
+            redrawAllRects();
+        }
+
+        // ========== 绑定事件 ==========
+        /**
+         * 绑定各种交互事件
+         * 包括滚轮缩放、画框鼠标事件、全屏状态变化监听
+         */
+        function bindEvents() {
+            // 滚轮缩放
+            imageBoxEl.addEventListener('wheel', handleWheel, { passive: false });
+            // 画框鼠标事件
+            canvas.addEventListener('mousedown', onMouseDown);
+            canvas.addEventListener('mousemove', onMouseMove);
+            canvas.addEventListener('mouseup', onMouseUp);
+            canvas.addEventListener('mouseleave', onMouseUp);
+            // 全屏状态变化监听（兼容标准+webkit）
+            document.addEventListener('fullscreenchange', onFullscreenChange);
+            document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+        }
+
+        // ========== 鼠标滚轮缩放 ==========
+        /**
+         * 处理鼠标滚轮事件，实现图像缩放
+         * 向上滚动放大，向下滚动缩小
+         * @param {WheelEvent} e - 滚轮事件对象
+         */
+        function handleWheel(e) {
+            e.preventDefault();
+            if (e.deltaY < 0) {
+                scale = Math.min(maxScale, scale + scaleStep);
+            } else {
+                scale = Math.max(minScale, scale - scaleStep);
+            }
+            updateScale();
+        }
+
+        // ========== 更新图片缩放 ==========
+        /**
+         * 更新图像缩放变换
+         * 通过CSS transform实现图像的缩放效果
+         */
+        function updateScale() {
+            wrapperEl.style.transform = `scale(${scale})`;
+        }
+
+        // ========== 更新图像亮度/对比度 ==========
+        /**
+         * 调整图像的亮度和对比度
+         * 通过CSS filter属性实现图像的亮度和对比度调节
+         */
+        function adjustImage() {
+            if (!imgEl) return;
+            const b = document.getElementById('brightness').value / 100;
+            const c = document.getElementById('contrast').value / 100;
+            imgEl.style.filter = `brightness(${b}) contrast(${c})`;
+        }
+
+        // ========== 全屏功能 ==========
+        /**
+         * 切换全屏显示状态
+         * 进入全屏或退出全屏，兼容标准API和webkit前缀API
+         */
+        function toggleFullscreen() {
+            const box = imageBoxEl;
+
+            if (!isFullscreen()) {
+                // 进入全屏
+                if (box.requestFullscreen) {
+                    box.requestFullscreen();
+                } else if (box.webkitRequestFullscreen) {
+                    box.webkitRequestFullscreen();
+                }
+            } else {
+                // 退出全屏
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                } else if (document.webkitExitFullscreen) {
+                    document.webkitExitFullscreen();
+                }
+            }
+        }
+
+        /**
+         * 判断当前是否处于全屏状态
+         * 兼容标准API和webkit前缀API
+         * @returns {boolean} 是否全屏
+         */
+        function isFullscreen() {
+            return !!(
+                document.fullscreenElement ||
+                document.webkitFullscreenElement
+            );
+        }
+
+        /**
+         * 全屏状态变化回调函数
+         * 同步按钮文字，并在尺寸变化后重绘画布
+         */
+        function onFullscreenChange() {
+            // 同步按钮文字
+            if (isFullscreen()) {
+                fullscreenBtn.textContent = '退出全屏';
+            } else {
+                fullscreenBtn.textContent = '全屏查看';
+            }
+
+            // 延迟重绘画布（等待尺寸变化完成）
+            setTimeout(() => {
+                initCanvas();
+            }, 100);
+        }
+
+        // ========== 画框功能（相对坐标） ==========
+        /**
+         * 切换画框模式的开启/关闭
+         * 开启后鼠标变为十字形，可在图像上绘制矩形框
+         */
+        function toggleDrawMode() {
+            drawMode = !drawMode;
+            document.getElementById('drawText').textContent = drawMode ? '关闭画框' : '开启画框';
+            canvas.style.cursor = drawMode ? 'crosshair' : 'default';
+        }
+
+        /**
+         * 获取鼠标在Canvas上的坐标（已考虑缩放比例）
+         * @param {MouseEvent} e - 鼠标事件对象
+         * @returns { x: number, y: number } 相对于Canvas原始尺寸的坐标
+         */
+        function getCanvasPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: (e.clientX - rect.left) / scale,
+                y: (e.clientY - rect.top) / scale
+            };
+        }
+
+        /**
+         * 鼠标按下事件：开始画框
+         * 记录画框起始点坐标
+         * @param {MouseEvent} e - 鼠标事件对象
+         */
+        function onMouseDown(e) {
+            if (!drawMode) return;
+            const pos = getCanvasPos(e);
+            startX = pos.x;
+            startY = pos.y;
+        }
+
+        /**
+         * 鼠标移动事件：绘制正在拖拽的矩形框
+         * 实时显示当前拖拽的矩形框（红色虚线效果）
+         * @param {MouseEvent} e - 鼠标事件对象
+         */
+        function onMouseMove(e) {
+            if (!drawMode || startX == null) return;
+            const pos = getCanvasPos(e);
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            redrawAllRects();
+            ctx.strokeStyle = '#ff0000';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(startX, startY, pos.x - startX, pos.y - startY);
+        }
+
+        /**
+         * 鼠标抬起事件：完成画框
+         * 将绘制的矩形框转换为相对比例坐标存入rectList
+         * @param {MouseEvent} e - 鼠标事件对象
+         */
+        function onMouseUp(e) {
+            if (!drawMode || startX == null) return;
+            const pos = getCanvasPos(e);
+
+            // 保存为相对比例坐标（相对于画布宽高的比例，0~1）
+            // 这样在画布尺寸变化时，框的位置始终准确
+            const xRatio = Math.min(startX, pos.x) / canvas.width;
+            const yRatio = Math.min(startY, pos.y) / canvas.height;
+            const wRatio = Math.abs(pos.x - startX) / canvas.width;
+            const hRatio = Math.abs(pos.y - startY) / canvas.height;
+
+            rectList.push({ xRatio, yRatio, wRatio, hRatio });
+            redrawAllRects();
+            startX = null;
+            startY = null;
+        }
+
+        /**
+         * 重新绘制所有人工画框
+         * 将相对比例坐标转换为实际像素坐标后绘制
+         * 人工框使用红色（#ff0000）
+         */
+        function redrawAllRects() {
+            if (!ctx) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            rectList.forEach(r => {
+                const x = r.xRatio * canvas.width;
+                const y = r.yRatio * canvas.height;
+                const w = r.wRatio * canvas.width;
+                const h = r.hRatio * canvas.height;
+
+                ctx.strokeStyle = '#ff0000';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x, y, w, h);
+            });
+        }
+
+        /**
+         * 清空所有人工画框
+         * 清空rectList数组并清除画布内容
+         */
+        function clearRects() {
+            rectList = [];
+            if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // ========== 复核提交 ==========
+        /**
+         * 提交人工复核结果
+         * 根据复核类型（confirm/miss/false）调用不同的后端接口
+         * 提交数据包括：时间戳、检测结果、人工画框列表
+         * @param {string} type - 复核类型（confirm确认 / miss漏报 / false误报）
+         */
+        function submitReview(type) {
+            // 复核类型中文映射
+            const map = { confirm: '确认', miss: '漏报', false: '误报' };
+            // 各复核类型对应的后端接口地址
+            const urls = {
+                confirm: '/api/review/confirm',
+                miss: '/api/review/missed',
+                false: '/api/review/false'
+            };
+
+            const data = {
+                timestamp: TIMESTAMP,
+                result: RESULT_DATA,
+                userBboxes: rectList
+            };
+
+            fetch(urls[type], {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            })
+            .then(response => response.json())
+            .then(res => {
+                if (res.success) {
+                    alert(`【${map[type]}】入库成功！`);
+                    // 入库成功后禁用所有复核按钮，防止重复提交
+                    const buttons = document.querySelectorAll('.review-btn');
+                    buttons.forEach(btn => btn.disabled = true);
+                } else {
+                    alert(`入库失败：${res.message}`);
+                }
+            })
+            .catch(error => {
+                console.error('入库失败:', error);
+                alert('入库失败，请重试');
+            });
+        }
+
+        // ========== 窗口变化重绘 ==========
+        // 窗口大小变化时重新初始化画布，确保检测框位置正确
+        window.addEventListener('resize', function () {
+            if (imgEl && imgEl.complete) {
+                initCanvas();
+            }
+        });
+
+        // ========== 启动 ==========
+        // DOM加载完成后启动初始化
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,367 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f5f5f5;
+    color: #333;
+}
+
+.container {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+/* 头部样式 */
+.header {
+    background-color: #fff;
+    padding: 8px 0;
+    border-bottom: 1px solid #e0e0e0;
+    margin-bottom: 16px;
+}
+
+.logo {
+    text-align: left;
+    margin-bottom: 5px;
+}
+
+.logo h1 {
+    font-size: 25px;
+    color: #333;
+    font-weight: 700;
+}
+
+.logo h1 span {
+    color: #1a73e8;
+}
+
+/* 搜索框区域 */
+.search-container {
+    background-color: #fff;
+    border-radius: 10px;
+    padding: 18px;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.08);
+    margin-bottom: 24px;
+}
+
+.chooser-menu {
+    display: none;
+    position: fixed;
+    z-index: 1100;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.45);
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.chooser-content {
+    background: #ffffff;
+    border-radius: 12px;
+    box-shadow: 0 16px 30px rgba(0, 0, 0, 0.18);
+    padding: 24px;
+    width: 100%;
+    max-width: 360px;
+    text-align: center;
+}
+
+.chooser-content p {
+    margin-bottom: 18px;
+    font-size: 16px;
+    color: #333;
+    font-weight: 600;
+}
+
+.chooser-content button {
+    width: 100%;
+    margin-bottom: 10px;
+    padding: 12px 0;
+    border-radius: 8px;
+    border: none;
+    font-size: 14px;
+    cursor: pointer;
+    transition: transform 0.2s ease;
+}
+
+.chooser-content button:hover {
+    transform: translateY(-1px);
+}
+
+.chooser-button-primary {
+    background-color: #1a73e8;
+    color: #fff;
+}
+
+.chooser-button-secondary {
+    background-color: #f2f2f2;
+    color: #333;
+}
+
+.progress-text {
+    margin-top: 8px;
+    text-align: right;
+    color: #555;
+    font-size: 13px;
+}
+
+.page-blocker {
+    display: none;
+    position: fixed;
+    z-index: 1050;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(255, 255, 255, 0.6);
+}
+
+.input-group {
+    margin-bottom: 20px;
+}
+
+.input-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: bold;
+    color: #555;
+}
+
+.input-group input,
+.input-group textarea {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 16px;
+}
+
+.input-group textarea {
+    height: 100px;
+    resize: vertical;
+}
+
+.btn {
+    background-color: #1a73e8;
+    color: white;
+    border: none;
+    padding: 12px 30px;
+    font-size: 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 0.3s;
+    margin: 0 auto;
+    display: block;
+}
+
+.btn:hover {
+    background-color: #1557b0;
+}
+
+.error-message {
+    color: #ea4335;
+    font-size: 14px;
+    margin-top: 5px;
+}
+
+/* 文件夹选择按钮样式 */
+.folder-btn {
+    background-color: #e9f4ff;
+    color: #1a73e8;
+    border: 1px solid #1a73e8;
+    padding: 8px 15px;
+    font-size: 14px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-left: 10px;
+    transition: all 0.3s;
+    font-weight: normal;
+}
+
+.folder-btn:hover {
+    background-color: #d2e7ff;
+    border-color: #0d5bbd;
+    color: #0d5bbd;
+}
+
+/* 进度条样式 */
+.progress-container {
+    display: none;
+    margin-top: 10px;
+}
+
+.progress-bar {
+    width: 100%;
+    height: 20px;
+    background-color: #f0f0f0;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    background-color: #1a73e8;
+    width: 0%;
+    transition: width 0.3s ease;
+}
+
+/* 等待内容样式 - 屏幕居中 */
+.waiting-content {
+    display: none;
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 35px 40px;
+    background: linear-gradient(135deg, #ffffff 0%, #f0f7ff 100%);
+    border-radius: 16px;
+    border: 2px solid #e3f2fd;
+    box-shadow: 0 4px 20px rgba(26, 115, 232, 0.1);
+    text-align: center;
+    z-index: 1000;
+    max-width: 600px;
+    width: 90%;
+}
+
+.waiting-content.active {
+    display: block;
+}
+
+.waiting-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: #1a73e8;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.waiting-title::before {
+    content: '';
+    width: 24px;
+    height: 24px;
+    background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%231a73e8" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="10"/></svg>') no-repeat center;
+    background-size: contain;
+    animation: spin 2s linear infinite;
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.waiting-body {
+    font-size: 18px;
+    color: #333;
+    line-height: 1.8;
+    min-height: 60px;
+    padding: 10px 20px;
+    background-color: rgba(26, 115, 232, 0.05);
+    border-radius: 10px;
+    transition: all 0.3s ease;
+}
+
+.waiting-body:hover {
+    background-color: rgba(26, 115, 232, 0.08);
+}
+
+.waiting-body.loading {
+    font-style: italic;
+    color: #999;
+}
+
+.waiting-body.fade-in {
+    animation: fadeIn 0.5s ease;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* 自定义模态框样式 */
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+}
+
+.modal-content {
+    background-color: #fefefe;
+    margin: 15% auto;
+    padding: 20px;
+    border: 1px solid #888;
+    width: 80%;
+    max-width: 500px;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+    position: relative;
+}
+
+.close {
+    color: #aaa;
+    float: right;
+    font-size: 28px;
+    font-weight: bold;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.close:hover {
+    color: black;
+}
+
+.modal-header {
+    margin-bottom: 15px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eee;
+}
+
+.modal-body {
+    margin-bottom: 20px;
+}
+
+.agent-entry-btn {
+    padding: 8px 18px;
+    background: #34a853;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    transition: background 0.2s;
+}
+
+.agent-entry-btn:hover {
+    background: #2d8f46;
+}
+
+
+/* 响应式设计 */
+@media (max-width: 768px) {
+    .container {
+        padding: 10px;
+    }
+
+    .search-container {
+        padding: 20px;
+    }
+
+    .logo h1 {
+        font-size: 28px;
+    }
+}
