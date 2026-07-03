@@ -22,6 +22,7 @@ import os
 import json
 import traceback
 import threading
+import time
 from flask import request, jsonify
 from datetime import datetime
 
@@ -173,7 +174,12 @@ class DetectAPI:
 
             # ========== 5. 执行故障检测 ==========
             self.logger.info("检测接口：开始执行检测")
+            detect_start_time = time.time()  # 记录检测开始时间
             result_list = self._perform_detection(detect_dir, normal_dir, description)
+            detect_end_time = time.time()  # 记录检测结束时间
+            detect_duration = detect_end_time - detect_start_time  # 计算检测耗时
+            # 计算平均每张图片的检测耗时（秒/张）
+            avg_detect_time = detect_duration / len(result_list) if result_list else 0
 
             # ========== 6. 保存检测结果 ==========
             self.logger.info("检测接口：存储检测结果")
@@ -210,17 +216,22 @@ class DetectAPI:
             if description:
                 detect_type += "+grounding" if detect_type else "grounding"
 
-            self.logger.info(f"检测接口：保存批次记录到数据库 - 总数={len(result_list)}, 异常={abnormal_count}, 类型={detect_type}")
-            # 保存批次记录到数据库
+            self.logger.info(f"检测接口：保存批次记录到数据库 - 总数={len(result_list)}, 异常={abnormal_count}, 类型={detect_type}, 耗时={detect_duration:.2f}秒")
+            # 保存批次记录到数据库（包含检测耗时）
             self.db.insert_record(
                 timestamp,
                 {
                     "detect_type": detect_type,
+                    "detect_duration": detect_duration,
                     "total_count": len(result_list),
                     "abnormal_count": abnormal_count,
                     "normal_count": normal_count,
                 },
             )
+
+            # 将平均检测耗时信息添加到结果数据中，供前端展示
+            for result in result_list:
+                result["avg_detect_time"] = avg_detect_time
 
             self.logger.info(
                 f"批次 {timestamp} 检测完成，共处理 {len(result_list)} 张图片，异常 {abnormal_count} 张"

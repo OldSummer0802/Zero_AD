@@ -98,6 +98,18 @@ class BaseConfig:
     应用程序的日志文件将保存在此目录下，默认为 BASE_DIR/logs。
     """
 
+    DATABASE_PATH: str = ""
+    """
+    SQLite数据库文件路径。
+    默认为 BASE_DIR/data/database.sqlite。
+    """
+
+    PROMPTS_DIR: str = ""
+    """
+    提示词模板文件存储目录。
+    默认为 BASE_DIR/prompts，存放各类 AI 模型使用的提示词模板。
+    """
+
     # ===== 模拟检测配置 =====
     ABNORMAL_DESCS: list = []
     """
@@ -125,13 +137,14 @@ class BaseConfig:
     默认值为 INFO，表示输出 INFO 及以上级别的日志。
     """
 
-    LOG_FORMAT: str = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    LOG_FORMAT: str = "%(asctime)s [%(levelname)s] %(module)s.%(funcName)s: %(message)s"
     """
     日志输出格式字符串。
     格式说明：
     - %(asctime)s: 日志时间
     - %(levelname)s: 日志级别
-    - %(name)s: 日志记录器名称
+    - %(module)s: 模块名称
+    - %(funcName)s: 函数/方法名称
     - %(message)s: 日志消息内容
     """
 
@@ -165,6 +178,18 @@ class BaseConfig:
     """
     Patchcore 模型推理时的批次大小。
     默认为 16，可根据显存大小调整。
+    """
+
+    PATCHCORE_SEED: int = 2026
+    """
+    Patchcore 模型随机种子。
+    用于保证训练过程的可复现性，默认为 2026。
+    """
+
+    PATCHCORE_TEMP_DIR: str = "/tmp/patchcore_temp"
+    """
+    Patchcore 模型临时文件目录。
+    用于存放训练过程中的临时文件，默认为 /tmp/patchcore_temp。
     """
 
     PATCHCORE_HIGH_THRESHOLD: float = 0.7
@@ -204,7 +229,7 @@ class BaseConfig:
     默认为 BASE_DIR/models/grounding-dino-tiny。
     """
 
-    GROUNDING_DINO_HIGH_THRESHOLD: float = 0.8
+    GROUNDING_DINO_HIGH_THRESHOLD: float = 0.5
     """
     Grounding DINO 高置信度检测阈值。
     置信度高于此阈值的检测结果视为高置信度。
@@ -238,14 +263,31 @@ class BaseConfig:
     QWEN_VL_ABNORMAL_CONFIDENCE: float = 1.0
     """
     Qwen-VL 判定异常的置信度阈值。
-    当 Qwen-VL 输出的异常置信度高于此阈值时，判定为异常。
     """
 
-    # ===== 提示词配置 =====
-    PROMPTS_DIR: str = ""
+    # ===== ASR语音识别服务配置 =====
+    ASR_HOST: str = "localhost"
     """
-    提示词模板文件存储目录。
-    默认为 BASE_DIR/prompts，存放各类 AI 模型使用的提示词模板。
+    ASR语音识别服务的主机地址。
+    ASR作为独立服务运行，此处配置服务地址。
+    """
+
+    ASR_PORT: int = 8002
+    """
+    ASR语音识别服务的端口号。
+    默认端口为8002。
+    """
+
+    ASR_TIMEOUT: int = 30
+    """
+    ASR服务请求超时时间（秒）。
+    默认为30秒，超时后将抛出异常。
+    """
+
+    ASR_MODEL_DIR: str = ""
+    """
+    ASR模型文件存储目录。
+    默认为BASE_DIR/models/SenseVoiceSmall。
     """
 
     # ===== 等待内容配置 =====
@@ -292,6 +334,11 @@ class BaseConfig:
         日志文件存储目录，路径为 BASE_DIR/logs。
         """
 
+        self.DATABASE_PATH = os.path.join(self.BASE_DIR, "data", "database.sqlite")
+        """
+        SQLite数据库文件路径，路径为 BASE_DIR/data/database.sqlite。
+        """
+
         # 设置模拟检测描述
         self.ABNORMAL_DESCS = [
             "检测到设备表面存在明显裂纹和磨损痕迹，符合预设的异常模式",
@@ -330,6 +377,12 @@ class BaseConfig:
         self.PATCHCORE_BATCH_SIZE = 16
         """Patchcore 批处理大小，与类属性默认值一致。"""
 
+        self.PATCHCORE_SEED = 2026
+        """Patchcore 随机种子，与类属性默认值一致。"""
+
+        self.PATCHCORE_TEMP_DIR = "/tmp/patchcore_temp"
+        """Patchcore 临时文件目录，与类属性默认值一致。"""
+
         self.PATCHCORE_HIGH_THRESHOLD = 0.7
         """Patchcore 高置信度异常阈值，与类属性默认值一致。"""
 
@@ -346,13 +399,15 @@ class BaseConfig:
         self.GROUNDING_DINO_THRESHOLD = 0.3
         """Grounding DINO 检测阈值，与类属性默认值一致。"""
 
-        self.GROUNDING_DINO_MODEL_DIR = os.path.join(self.BASE_DIR, "models", "grounding-dino-tiny")
+        self.GROUNDING_DINO_MODEL_DIR = os.path.join(
+            self.BASE_DIR, "models", "grounding-dino-tiny"
+        )
         """
         Grounding DINO 模型文件目录。
         路径为 BASE_DIR/models/grounding-dino-tiny，存放 tiny 版本的模型文件。
         """
 
-        self.GROUNDING_DINO_HIGH_THRESHOLD = 0.8
+        self.GROUNDING_DINO_HIGH_THRESHOLD = 0.6
         """Grounding DINO 高置信度阈值，与类属性默认值一致。"""
 
         self.GROUNDING_DINO_LOW_THRESHOLD = 0.4
@@ -371,6 +426,22 @@ class BaseConfig:
         self.QWEN_VL_ABNORMAL_CONFIDENCE = 1.0
         """Qwen-VL 异常判定置信度，与类属性默认值一致。"""
 
+        # ASR语音识别服务配置
+        self.ASR_HOST = "localhost"
+        """ASR服务主机地址，与类属性默认值一致。"""
+
+        self.ASR_PORT = 8002
+        """ASR服务端口号，与类属性默认值一致。"""
+
+        self.ASR_TIMEOUT = 30
+        """ASR请求超时时间，与类属性默认值一致。"""
+
+        self.ASR_MODEL_DIR = os.path.join(self.BASE_DIR, "models", "SenseVoiceSmall")
+        """
+        ASR模型文件目录。
+        路径为BASE_DIR/models/SenseVoiceSmall。
+        """
+
         # 提示词配置
         self.PROMPTS_DIR = os.path.join(self.BASE_DIR, "prompts")
         """
@@ -383,4 +454,196 @@ class BaseConfig:
         """
         等待页面内容自动切换间隔，与类属性默认值一致。
         单位为秒，默认 10 秒切换一次等待提示内容。
+        """
+
+        # ===== 智能体配置 =====
+        self.AGENT_SHORT_TERM_MEMORY_ROUNDS: int = 6
+        """
+        短期记忆保留的对话轮数。
+        默认值为 6 轮，超过此轮数后会触发压缩机制。
+        """
+
+        self.AGENT_HISTORY_ROUNDS: int = 1
+        """
+        发送给大模型的历史对话轮数。
+        默认值为 1 轮（用户消息+AI回复），可根据需求调整。
+        """
+
+        self.AGENT_MAX_MODEL_LEN: int = 64000
+        """
+        Qwen-VL 模型的最大上下文窗口大小（token数）。
+        需要从模型服务启动时获取，这里设置默认值为64000（Qwen3-VL实际支持）。
+        """
+
+        self.AGENT_MEMORY_COMPRESS_THRESHOLD: float = 0.7
+        """
+        短期记忆压缩阈值。
+        当短期记忆token数超过 MAX_MODEL_LEN 的此比例时，触发压缩。
+        默认值为 0.7（70%）。
+        """
+
+        self.AGENT_TOOL_TIMEOUT: int = 60
+        """
+        工具调用超时时间（秒）。
+        默认值为 60 秒。
+        """
+
+        self.AGENT_MODEL_TIMEOUT: int = 120
+        """
+        模型调用超时时间（秒）。
+        默认值为 120 秒。
+        """
+
+        self.AGENT_MAX_TOOL_CALL_ROUNDS: int = 3
+        """
+        最大工具调用循环轮次。
+        超过此轮次强制输出结果，避免死循环。
+        默认值为 3 轮。
+        """
+
+        self.AGENT_SLEEP_START_HOUR: int = 22
+        """
+        长期记忆睡眠机制开始时间（小时）。
+        默认值为 22 点（晚上10点）。
+        """
+
+        self.AGENT_SLEEP_END_HOUR: int = 4
+        """
+        长期记忆睡眠机制结束时间（小时）。
+        默认值为 4 点（凌晨4点）。
+        """
+
+        self.AGENT_MEMORY_DIR: str = os.path.join(self.BASE_DIR, "memory")
+        """
+        记忆文件存储目录。
+        存放 MEMORY.md 和对话记录 JSON 文件。
+        路径为 BASE_DIR/memory。
+        """
+
+        self.AGENT_TOKENIZER_NAME: str = "Qwen/Qwen3-VL-8B-Instruct"
+        """
+        用于精确计算token数的分词器名称。
+        默认使用 Qwen3-VL 的分词器。
+        """
+
+        self.AGENT_MODEL_PARAMS: Dict[str, Any] = {
+            "model": "qwen3-vl",
+            "temperature": 0.4,
+            "max_tokens": 8192,
+            "top_p": 0.4,
+            "frequency_penalty": 1.2,
+            "presence_penalty": 1.2,
+        }
+        """
+        智能体模型调用参数配置。
+        包含temperature、max_tokens等参数，可根据需求调整。
+        """
+
+        self.AGENT_TOOLS: List[Dict[str, Any]] = [
+            {
+                "name": "search_library",
+                "description": "搜索故障库、漏报库、误报库，获取相关故障信息",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "搜索关键词"},
+                        "limit": {
+                            "type": "integer",
+                            "description": "返回数量限制，默认5",
+                        },
+                        "library_type": {
+                            "type": "string",
+                            "description": "库类型，可选值：fault_library, missed_report_library, false_alarm_library, all",
+                        },
+                    },
+                    "required": ["query"],
+                },
+            },
+            {
+                "name": "search_memory",
+                "description": "搜索短期记忆和长期记忆",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "搜索关键词"},
+                        "limit": {
+                            "type": "integer",
+                            "description": "返回数量限制，默认5",
+                        },
+                    },
+                    "required": ["query"],
+                },
+            },
+            {
+                "name": "calculate",
+                "description": "执行数学计算",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "expression": {"type": "string", "description": "数学表达式"}
+                    },
+                    "required": ["expression"],
+                },
+            },
+            {
+                "name": "compress_memory",
+                "description": "对短期记忆进行压缩",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        ]
+        """
+        智能体可使用的工具列表。
+        每个工具包含名称、描述和参数定义，用于动态生成系统提示词中的工具调用说明。
+        """
+
+        # ===== 智能体响应配置 =====
+        self.AGENT_EMPTY_RESPONSE: str = "呃，Zero走神了@_@，请重新对我说。"
+        """
+        模型返回空内容时的默认提示语。
+        当模型没有返回任何有效内容时，使用此文本作为兜底响应。
+        """
+
+        self.AGENT_TOOL_CALLING_MESSAGE: str = "正在调用工具..."
+        """
+        工具调用进行中的提示文本。
+        当模型输出工具调用时，作为assistant消息的content内容。
+        """
+
+        self.AGENT_ERROR_RESPONSE: str = "抱歉，我暂时无法回答，请稍后再试。"
+        """
+        模型调用异常时的错误提示语。
+        当模型调用发生异常或超时等错误时，使用此文本作为错误响应。
+        """
+
+        # ===== 智能体工具调用配置 =====
+        self.AGENT_TOOL_CALL_TAG: str = "<tool_call>"
+        """
+        Qwen格式工具调用的开始标签。
+        用于解析模型输出中的工具调用指令，默认值为"<tool_call>"。
+        """
+
+        self.AGENT_TOOL_CALL_END_TAG: str = "</tool_call>"
+        """
+        Qwen格式工具调用的结束标签。
+        用于解析模型输出中的工具调用指令，默认值为"</tool_call>"。
+        """
+
+        # ===== 智能体记忆配置 =====
+        self.AGENT_MEMORY_COMPRESS_RECENT_ROUNDS: int = 3
+        """
+        短期记忆压缩时保留的最近对话轮数。
+        压缩时只对更早的历史对话做压缩总结，保留最近此轮数的完整原文。
+        默认值为3轮。
+        """
+
+        self.AGENT_MEMORY_COMPRESS_MAX_TOKENS: int = 512
+        """
+        短期记忆压缩时生成摘要的最大token数。
+        默认值为512。
+        """
+
+        self.AGENT_MEMORY_SEARCH_MAX_TOKENS: int = 100
+        """
+        短期记忆搜索时模型返回的最大token数。
+        默认值为100。
         """

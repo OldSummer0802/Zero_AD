@@ -379,7 +379,7 @@ class QwenVLService:
         # 加载格式转换提示词模板
         template = self._load_prompt("qwen_vl_grounding_format")
         if not template:
-            template = """你是一个专业的工业故障检测专家。请将用户描述的异常类型转换为Grounding DINO目标检测模型要求的格式。
+            template = """请将用户描述的异常类型转换为Grounding DINO目标检测模型要求的格式。
 
 Grounding DINO格式要求：
 1. 必须是英文单词或短语，单词之间用空格分隔（不要用下划线）
@@ -430,20 +430,24 @@ Grounding DINO格式要求：
             if response.status_code == 200:
                 result = response.json()
                 grounding_prompt = result["choices"][0]["message"]["content"].strip()
-                
+
                 # 后处理：将下划线替换为空格（Grounding DINO 不支持下划线）
                 grounding_prompt = grounding_prompt.replace("_", " ")
-                
+
                 # 后处理：确保以点结尾
                 if not grounding_prompt.endswith("."):
                     grounding_prompt += "."
-                
+
                 if self.logger:
-                    self.logger.info(f"Qwen-VL格式转换：'{user_description}' -> '{grounding_prompt}'")
+                    self.logger.info(
+                        f"Qwen-VL格式转换：'{user_description}' -> '{grounding_prompt}'"
+                    )
                 return grounding_prompt
             else:
                 if self.logger:
-                    self.logger.error(f"Qwen-VL格式转换失败: HTTP {response.status_code}")
+                    self.logger.error(
+                        f"Qwen-VL格式转换失败: HTTP {response.status_code}"
+                    )
                 # 调用失败时使用兜底转换方法
                 return self._fallback_convert(user_description)
 
@@ -491,7 +495,7 @@ Grounding DINO格式要求：
 
         result_parts = []
         desc_lower = user_description.lower()
-        
+
         # 在用户描述中查找匹配的关键词
         for cn, en in common_mapping.items():
             if cn in desc_lower:

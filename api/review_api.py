@@ -142,6 +142,79 @@ class ReviewAPI:
             self.logger.error(f"确认入库异常: {traceback.format_exc()}")
             return error_response("确认入库失败", str(e))
 
+    def batch_confirm_fault(self):
+        """批量确认入库接口
+
+        将当前页的所有异常检测结果批量存入故障库。
+        适用于用户需要一次性确认多个异常结果的场景，提高工作效率。
+
+        请求参数（JSON格式）：
+            timestamp: 检测批次时间戳
+            results: 检测结果列表，每个元素包含：
+                fileName: 文件名
+                confidence: 置信度
+                description: 故障描述
+                bboxes: 边界框列表
+                imagePath: 图片路径
+                resultImagePath: 结果图片路径
+                method: 检测方法
+
+        返回数据：
+            message: 操作成功提示信息
+            count: 成功入库的数量
+
+        Returns:
+            flask.Response: JSON格式的响应对象，包含操作结果和入库数量
+
+        Raises:
+            无显式异常抛出，异常会被捕获并返回错误响应
+        """
+        try:
+            # 解析请求体中的JSON数据
+            data = request.get_json()
+            timestamp = data.get("timestamp", "")
+            results_list = data.get("results", [])
+
+            # 校验必要参数
+            if not timestamp:
+                return error_response("时间戳不能为空", status_code=400)
+            if not results_list:
+                return error_response("检测结果列表不能为空", status_code=400)
+
+            # 统计成功入库的数量
+            success_count = 0
+
+            # 遍历所有检测结果，逐条存入故障库
+            for result_data in results_list:
+                # 将bbox列表序列化为JSON字符串存储
+                bbox_str = (
+                    json.dumps(result_data.get("bboxes", [])) if result_data.get("bboxes") else ""
+                )
+
+                # 存入故障库，来源标记为"batch_confirm"（批量确认入库）
+                self.db.insert_fault(
+                    timestamp,
+                    {
+                        "file_name": result_data.get("fileName", ""),
+                        "status": "异常",
+                        "confidence": result_data.get("confidence", 0.0),
+                        "description": result_data.get("description", ""),
+                        "bbox": bbox_str,
+                        "image_path": result_data.get("imagePath", ""),
+                        "result_image_path": result_data.get("resultImagePath", ""),
+                        "method": result_data.get("method", ""),
+                        "source": "batch_confirm",
+                    },
+                )
+                success_count += 1
+
+            self.logger.info(f"批量确认入库成功 - timestamp={timestamp}, count={success_count}")
+            return jsonify(success_response(message=f"成功入库 {success_count} 条记录", data={"count": success_count}))
+
+        except Exception as e:
+            self.logger.error(f"批量确认入库异常: {traceback.format_exc()}")
+            return error_response("批量确认入库失败", str(e))
+
     def missed_report(self):
         """漏报入库接口
 

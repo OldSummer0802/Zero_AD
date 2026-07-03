@@ -108,18 +108,23 @@ class DatabaseManager:
     =========================================
     """
 
-    def __init__(self, db_path: str = "data/database.sqlite"):
+    def __init__(self, db_path: str = None):
         """
         初始化数据库管理器
 
         Args:
-            db_path: SQLite数据库文件路径，默认为"data/database.sqlite"
+            db_path: SQLite数据库文件路径，默认为None（从配置获取）
 
         执行流程：
-            1. 保存数据库文件路径
-            2. 确保数据库所在目录存在
-            3. 初始化数据库表结构
+            1. 如果db_path为None，从配置对象获取默认路径
+            2. 保存数据库文件路径
+            3. 确保数据库所在目录存在
+            4. 初始化数据库表结构
         """
+        if db_path is None:
+            from config import get_config
+            config = get_config("default")
+            db_path = config.DATABASE_PATH
         self.db_path = db_path
         # 确保数据库文件所在的目录存在
         self._ensure_dir()

@@ -87,8 +87,8 @@ class LoggerHelper:
 
         # 设置默认格式
         if format_str is None:
-            # 默认日志格式：时间 [级别] 记录器名称: 消息内容
-            format_str = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+            # 默认日志格式：时间 [级别] 模块名.函数名: 消息内容
+            format_str = "%(asctime)s [%(levelname)s] %(module)s.%(funcName)s: %(message)s"
         if date_format is None:
             # 默认日期格式：年-月-日 时:分:秒
             date_format = "%Y-%m-%d %H:%M:%S"

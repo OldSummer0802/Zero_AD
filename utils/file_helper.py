@@ -157,7 +157,7 @@ class FileHelper:
 
                 # 保存文件
                 file.save(save_path)
-                saved_files.append(relative_path.replace("\\", "/"))
+                saved_files.append(os.path.abspath(save_path).replace("\\", "/"))
 
             except Exception as e:
                 print(f"保存文件失败: {file.filename}, 错误: {str(e)}")

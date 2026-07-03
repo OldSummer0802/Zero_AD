@@ -4,969 +4,188 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>零样本故障检测-智能体模式</title>
-    <!-- Markdown解析 -->
+    <title>Zero - 智能体模式</title>
     <script src="../static/js/marked.min.js"></script>
-    <!-- 数学公式KaTeX -->
     <link rel="stylesheet" href="../static/css/katex.min.css">
     <script src="../static/js/katex.min.js"></script>
+    <link rel="stylesheet" href="../static/css/agent_style.css">
 
-    <style>
-        /* ========== 主题变量 ========== */
-        :root {
-            --bg-main: #f5f5f5;
-            --bg-card: #ffffff;
-            --bg-input: #ffffff;
-            --bg-bubble-user: #cfd4dd;
-            --bg-bubble-ai: #ffffff;
-            --text-primary: #202124;
-            --text-secondary: #5f6368;
-            --text-muted: #9aa0a6;
-            --border-color: #e8eaed;
-            --primary: #1a73e8;
-            --primary-hover: #0d5bbd;
-            --success: #34a853;
-            --danger: #ea4335;
-            --shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-            --scrollbar-track: #f1f3f4;
-            --scrollbar-thumb: #bdc1c6;
-        }
-
-        body.cyber {
-            --bg-main: #0a0e17;
-            --bg-card: rgba(15, 23, 42, 0.85);
-            --bg-input: rgba(15, 23, 42, 0.9);
-            --bg-bubble-user: rgba(0, 212, 255, 0.15);
-            --bg-bubble-ai: rgba(15, 23, 42, 0.9);
-            --text-primary: #e2e8f0;
-            --text-secondary: #94a3b8;
-            --text-muted: #64748b;
-            --border-color: rgba(0, 212, 255, 0.3);
-            --primary: #00d4ff;
-            --primary-hover: #00b4d8;
-            --success: #00ff88;
-            --danger: #ff2a6d;
-            --shadow: 0 0 20px rgba(0, 212, 255, 0.15);
-            --scrollbar-track: #1e293b;
-            --scrollbar-thumb: #00d4ff;
-        }
-
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        html,
-        body {
-            height: 100%;
-            overflow: hidden;
-            transition: background 0.3s ease, color 0.3s ease;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-            background-color: var(--bg-main);
-            color: var(--text-primary);
-            position: relative;
-        }
-
-        /* 暗夜模式背景网格 */
-        body.cyber::before {
-            content: "";
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background-image:
-                linear-gradient(rgba(0, 212, 255, 0.03) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(0, 212, 255, 0.03) 1px, transparent 1px);
-            background-size: 40px 40px;
-            pointer-events: none;
-            z-index: 0;
-            animation: gridMove 20s linear infinite;
-        }
-
-        @keyframes gridMove {
-            0% {
-                background-position: 0 0;
-            }
-
-            100% {
-                background-position: 40px 40px;
-            }
-        }
-
-        .app-container {
-            width: 100%;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-            position: relative;
-            z-index: 1;
-        }
-
-        /* ========== 顶部导航栏 ========== */
-        .header {
-            background: var(--bg-card);
-            padding: 14px 24px;
-            border-bottom: 1px solid var(--border-color);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-shrink: 0;
-            backdrop-filter: blur(10px);
-            transition: all 0.3s ease;
-        }
-
-        body.cyber .header {
-            box-shadow: 0 2px 20px rgba(0, 212, 255, 0.1);
-            border-bottom: 1px solid rgba(0, 212, 255, 0.4);
-        }
-
-        .header h1 {
-            font-size: 18px;
-            font-weight: 600;
-            color: var(--text-primary);
-            letter-spacing: 1px;
-            transition: all 0.3s ease;
-        }
-
-        body.cyber .header h1 {
-            text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
-            color: var(--primary);
-        }
-
-        .header-actions {
-            display: flex;
-            gap: 10px;
-            align-items: center;
-        }
-
-        .stream-switch {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 13px;
-            color: var(--text-secondary);
-            cursor: pointer;
-            user-select: none;
-        }
-
-        .stream-switch input {
-            cursor: pointer;
-            accent-color: var(--primary);
-        }
-
-        .header-btn {
-            padding: 7px 14px;
-            border-radius: 4px;
-            font-size: 13px;
-            cursor: pointer;
-            border: 1px solid var(--border-color);
-            background: var(--bg-card);
-            color: var(--text-secondary);
-            transition: all 0.2s ease;
-        }
-
-        .header-btn:hover {
-            background: var(--bg-bubble-user);
-            color: var(--primary);
-            border-color: var(--primary);
-        }
-
-        body.cyber .header-btn:hover {
-            box-shadow: 0 0 12px rgba(0, 212, 255, 0.4);
-        }
-
-        .header-btn.primary {
-            background: var(--primary);
-            color: #fff;
-            border-color: var(--primary);
-        }
-
-        .header-btn.primary:hover {
-            background: var(--primary-hover);
-            color: #fff;
-        }
-
-        body.cyber .header-btn.cyber-toggle {
-            border-color: var(--danger);
-            color: var(--danger);
-        }
-
-        body.cyber .header-btn.cyber-toggle:hover {
-            background: rgba(255, 42, 109, 0.1);
-            box-shadow: 0 0 12px rgba(255, 42, 109, 0.4);
-        }
-
-        /* ========== 聊天消息区域 ========== */
-        .chat-container {
-            flex: 1;
-            overflow-y: auto;
-            padding: 16px;
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-            scroll-behavior: smooth;
-        }
-
-        /* 自定义滚动条 */
-        .chat-container::-webkit-scrollbar {
-            width: 8px;
-        }
-
-        .chat-container::-webkit-scrollbar-track {
-            background: var(--scrollbar-track);
-        }
-
-        .chat-container::-webkit-scrollbar-thumb {
-            background: var(--scrollbar-thumb);
-            border-radius: 4px;
-        }
-
-        body.cyber .chat-container::-webkit-scrollbar-thumb {
-            box-shadow: 0 0 6px rgba(0, 212, 255, 0.5);
-        }
-
-        /* 消息气泡 - 宽度撑满全屏 */
-        .message {
-            width: 100%;
-            max-width: 100%;
-            display: flex;
-            gap: 12px;
-            animation: fadeInUp 0.3s ease;
-        }
-
-        @keyframes fadeInUp {
-            from {
-                opacity: 0;
-                transform: translateY(10px);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        .message.user {
-            flex-direction: row-reverse;
-        }
-
-        .avatar {
-            width: 36px;
-            height: 36px;
-            border-radius: 6px;
-            flex-shrink: 0;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 13px;
-            color: #fff;
-            font-weight: 600;
-            letter-spacing: 0.5px;
-            transition: all 0.3s ease;
-        }
-
-        .user .avatar {
-            background: var(--primary);
-        }
-
-        .ai .avatar {
-            background: var(--success);
-        }
-
-        body.cyber .avatar {
-            clip-path: polygon(10% 0, 100% 0, 100% 90%, 90% 100%, 0 100%, 0 10%);
-            box-shadow: 0 0 10px currentColor;
-        }
-
-        /* 气泡自动占满剩余空间 */
-        .bubble {
-            flex: 1;
-            padding: 14px 18px;
-            border-radius: 8px;
-            line-height: 1.6;
-            word-break: break-word;
-            transition: all 0.3s ease;
-            min-width: 20px;
-        }
-
-        .user .bubble {
-            background: var(--bg-bubble-user);
-            color: var(--text-primary);
-            border-top-right-radius: 2px;
-        }
-
-        .ai .bubble {
-            background: var(--bg-bubble-ai);
-            border: 1px solid var(--border-color);
-            border-top-left-radius: 2px;
-            box-shadow: var(--shadow);
-        }
-
-        body.cyber .ai .bubble {
-            border-left: 3px solid var(--success);
-        }
-
-        /* 打字光标 */
-        .typing-cursor {
-            display: inline-block;
-            width: 2px;
-            height: 1em;
-            background: var(--primary);
-            margin-left: 2px;
-            animation: blink 1s infinite;
-            vertical-align: text-bottom;
-        }
-
-        @keyframes blink {
-
-            0%,
-            50% {
-                opacity: 1;
-            }
-
-            51%,
-            100% {
-                opacity: 0;
-            }
-        }
-
-        /* ========== Markdown内容样式 ========== */
-        .markdown-body h1 {
-            font-size: 20px;
-            margin: 12px 0 8px;
-            font-weight: 600;
-            color: var(--text-primary);
-        }
-
-        .markdown-body h2 {
-            font-size: 17px;
-            margin: 10px 0 6px;
-            font-weight: 600;
-            color: var(--text-primary);
-        }
-
-        .markdown-body h3 {
-            font-size: 15px;
-            margin: 8px 0 4px;
-            font-weight: 600;
-            color: var(--text-primary);
-        }
-
-        .markdown-body p {
-            margin: 6px 0;
-            color: var(--text-primary);
-        }
-
-        .markdown-body ul,
-        .markdown-body ol {
-            margin: 6px 0;
-            padding-left: 24px;
-            color: var(--text-primary);
-        }
-
-        .markdown-body li {
-            margin: 3px 0;
-        }
-
-        .markdown-body blockquote {
-            border-left: 4px solid var(--border-color);
-            padding-left: 12px;
-            color: var(--text-secondary);
-            margin: 8px 0;
-            background: var(--bg-main);
-            padding: 8px 12px;
-            border-radius: 0 4px 4px 0;
-        }
-
-        body.cyber .markdown-body blockquote {
-            border-left-color: var(--primary);
-            background: rgba(0, 212, 255, 0.05);
-        }
-
-        .markdown-body code {
-            background: var(--bg-main);
-            padding: 2px 6px;
-            border-radius: 3px;
-            font-family: Consolas, Monaco, monospace;
-            font-size: 13px;
-            color: var(--danger);
-        }
-
-        body.cyber .markdown-body code {
-            color: var(--primary);
-            background: rgba(0, 212, 255, 0.1);
-        }
-
-        .markdown-body pre {
-            background: var(--bg-main);
-            padding: 12px;
-            border-radius: 6px;
-            overflow-x: auto;
-            margin: 8px 0;
-            border: 1px solid var(--border-color);
-        }
-
-        body.cyber .markdown-body pre {
-            background: #0f172a;
-            border-color: rgba(0, 212, 255, 0.2);
-        }
-
-        .markdown-body pre code {
-            background: none;
-            padding: 0;
-            color: var(--text-primary);
-        }
-
-        .markdown-body table {
-            border-collapse: collapse;
-            width: 100%;
-            margin: 8px 0;
-        }
-
-        .markdown-body th,
-        .markdown-body td {
-            border: 1px solid var(--border-color);
-            padding: 6px 10px;
-            text-align: left;
-            font-size: 13px;
-            color: var(--text-primary);
-        }
-
-        .markdown-body th {
-            background: var(--bg-main);
-            font-weight: 600;
-        }
-
-        body.cyber .markdown-body th {
-            background: rgba(0, 212, 255, 0.1);
-            color: var(--primary);
-        }
-
-        .markdown-body .katex {
-            font-size: 1.1em;
-            margin: 4px 0;
-            color: var(--text-primary);
-        }
-
-        /* ========== 加载动画 ========== */
-        .loading-dots {
-            display: inline-flex;
-            gap: 4px;
-            align-items: center;
-        }
-
-        .loading-dots span {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: var(--text-muted);
-            animation: bounce 1.4s infinite ease-in-out both;
-        }
-
-        .loading-dots span:nth-child(1) {
-            animation-delay: -0.32s;
-        }
-
-        .loading-dots span:nth-child(2) {
-            animation-delay: -0.16s;
-        }
-
-        body.cyber .loading-dots span {
-            background: var(--primary);
-            box-shadow: 0 0 8px var(--primary);
-        }
-
-        @keyframes bounce {
-
-            0%,
-            80%,
-            100% {
-                transform: scale(0);
-            }
-
-            40% {
-                transform: scale(1);
-            }
-        }
-
-        /* 上传文件预览 */
-        .file-preview {
-            margin-top: 8px;
-            font-size: 12px;
-            color: var(--text-secondary);
-            background: var(--bg-main);
-            padding: 6px 10px;
-            border-radius: 4px;
-        }
-
-        /* ========== 底部输入区域 ========== */
-        .input-area {
-            background: var(--bg-card);
-            border-top: 1px solid var(--border-color);
-            padding: 16px 24px 20px;
-            flex-shrink: 0;
-            backdrop-filter: blur(10px);
-            transition: all 0.3s ease;
-        }
-
-        body.cyber .input-area {
-            border-top: 1px solid rgba(0, 212, 255, 0.4);
-            box-shadow: 0 -2px 20px rgba(0, 212, 255, 0.1);
-        }
-
-        .upload-section {
-            display: flex;
-            gap: 16px;
-            margin-bottom: 12px;
-            flex-wrap: wrap;
-        }
-
-        .upload-group {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .upload-group label {
-            font-size: 13px;
-            color: var(--text-secondary);
-        }
-
-        .upload-btn {
-            padding: 6px 12px;
-            background: var(--bg-card);
-            border: 1px solid var(--border-color);
-            border-radius: 4px;
-            font-size: 13px;
-            cursor: pointer;
-            color: var(--primary);
-            transition: all 0.2s ease;
-        }
-
-        .upload-btn:hover {
-            border-color: var(--primary);
-            background: var(--bg-bubble-user);
-        }
-
-        body.cyber .upload-btn:hover {
-            box-shadow: 0 0 10px rgba(0, 212, 255, 0.3);
-        }
-
-        .input-row {
-            display: flex;
-            gap: 10px;
-            align-items: flex-end;
-        }
-
-        #chatInput {
-            flex: 1;
-            padding: 12px 14px;
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            font-size: 14px;
-            resize: none;
-            min-height: 52px;
-            max-height: 120px;
-            outline: none;
-            font-family: inherit;
-            line-height: 1.5;
-            background: var(--bg-input);
-            color: var(--text-primary);
-            transition: all 0.2s ease;
-        }
-
-        #chatInput:focus {
-            border-color: var(--primary);
-            box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.2);
-        }
-
-        body.cyber #chatInput:focus {
-            box-shadow: 0 0 15px rgba(0, 212, 255, 0.3);
-        }
-
-        #sendBtn {
-            padding: 0 24px;
-            height: 52px;
-            background: var(--primary);
-            color: #fff;
-            border: none;
-            border-radius: 8px;
-            font-size: 14px;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            flex-shrink: 0;
-            font-weight: 500;
-            letter-spacing: 1px;
-        }
-
-        #sendBtn:hover {
-            background: var(--primary-hover);
-        }
-
-        body.cyber #sendBtn {
-            clip-path: polygon(10% 0, 100% 0, 100% 70%, 90% 100%, 0 100%, 0 30%);
-            box-shadow: 0 0 15px rgba(0, 212, 255, 0.4);
-        }
-
-        #sendBtn:disabled {
-            background: var(--text-muted);
-            cursor: not-allowed;
-            box-shadow: none;
-        }
-
-        .tip-text {
-            font-size: 12px;
-            color: var(--text-muted);
-            margin-top: 8px;
-        }
-
-        /* ========== 移动端适配 ========== */
-        @media (max-width: 768px) {
-            .header {
-                padding: 12px 16px;
-            }
-
-            .chat-container {
-                padding: 12px;
-            }
-
-            .input-area {
-                padding: 12px 16px 16px;
-            }
-
-            .upload-section {
-                gap: 10px;
-            }
-        }
-    </style>
 </head>
 
 <body>
     <div class="app-container">
-        <!-- 顶部导航 -->
-        <div class="header">
-            <h1>Zero</h1>
-            <div class="header-actions">
-                <label class="stream-switch">
-                    <input type="checkbox" id="streamSwitch" checked>
-                    流式输出
-                </label>
-                <button class="header-btn cyber-toggle" onclick="toggleTheme()">暗夜模式</button>
-                <button class="header-btn" onclick="clearChat()">清空对话</button>
-                <button class="header-btn primary" onclick="goBack()">返回首页</button>
+        <!-- 左侧边栏 -->
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-title">
+                    <span>Zero</span>
+                </div>
+                <input type="text" class="search-box" id="searchInput" placeholder="搜索对话...">
+                <button class="new-chat-btn" onclick="createNewChat()">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                        <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+                    </svg>
+                    新建对话
+                </button>
+            </div>
+            <div class="chat-list" id="chatList">
+                <!-- 对话列表由JS动态生成 -->
             </div>
         </div>
 
-        <!-- 聊天消息区 -->
-        <div class="chat-container" id="chatContainer">
-            <div class="message ai">
-                <div class="avatar">Zero</div>
-                <div class="bubble markdown-body">
-                    你好！我是零样本故障检测智能体Zero ✨<br>
-                    你可以上传<strong>待检测样本</strong>（支持单张图片或文件夹），并描述要检测的故障形态，我会为你完成检测分析。<br>
-                    也可以上传<strong>正样本</strong>，提高我的检测准确性
+        <!-- 垂直分割条 -->
+        <div class="vertical-resizer" id="verticalResizer"></div>
+
+        <!-- 右侧主内容区 -->
+        <div class="main-content">
+            <!-- 顶部导航 -->
+            <div class="header">
+                <div class="header-left">
+                    <button class="toggle-sidebar-btn" onclick="toggleSidebar()">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                            <rect x="3" y="6" width="18" height="2" rx="1" />
+                            <rect x="3" y="11" width="18" height="2" rx="1" />
+                            <rect x="3" y="16" width="18" height="2" rx="1" />
+                        </svg>
+                    </button>
+                    <div class="header-title" id="headerTitle" onclick="editHeaderTitle(this)">零样本故障检测系统</div>
+                </div>
+                <div class="header-actions">
+                    <button class="header-btn" onclick="showMemory()">记忆</button>
+                    <button class="header-btn cyber-toggle" onclick="toggleTheme()">暗夜模式</button>
+                    <button class="header-btn primary" onclick="goBack()">返回首页</button>
+                </div>
+            </div>
+
+            <!-- 聊天消息区 -->
+            <div class="chat-container" id="chatContainer">
+                <div class="chat-messages" id="chatMessages">
+                    <div class="message ai">
+                        <div class="avatar">Zero</div>
+                        <div class="bubble markdown-body">
+                            你好！我是零样本故障检测智能体Zero ✨<br>
+                            点击左下角的<strong>+</strong>按钮上传待检测样本和正样本，然后描述要检测的故障形态，我会为你完成检测分析。
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 水平分割条 -->
+            <div class="horizontal-resizer" id="horizontalResizer"></div>
+
+            <!-- 底部输入区 -->
+            <div class="input-area">
+                <div class="input-wrapper">
+                    <div class="input-header">
+                        <div class="token-bar" id="tokenBar">
+                            <div class="token-bar-row">
+                                <div class="token-progress-container">
+                                    <div class="token-progress" id="tokenProgress"></div>
+                                </div>
+                                <span class="token-text" id="tokenText">0 / 128000 tokens (0%)</span>
+                            </div>
+                        </div>
+                        <button class="compress-btn" id="compressBtn" onclick="compressMemory()">压缩记忆</button>
+                    </div>
+
+                    <div class="upload-preview-area" id="uploadPreviewArea" style="display: none;">
+                        <div class="upload-preview-content" id="uploadPreviewContent"></div>
+                    </div>
+
+                    <div class="voice-preview" id="voicePreview">
+                        <span class="voice-preview-text" id="voicePreviewText"></span>
+                        <button class="voice-preview-clear" onclick="clearVoicePreview()">✕</button>
+                    </div>
+
+                    <div class="input-row">
+                        <div class="input-left-actions">
+                            <button class="action-btn" id="plusBtn" onclick="toggleUploadMenu()">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                                    <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                                <div class="upload-menu" id="uploadMenu">
+                                    <div class="upload-menu-item" onclick="selectFile('detect')">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                                            <path
+                                                d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" />
+                                        </svg>
+                                        待检测样本
+                                        <input type="file" id="detectFile" class="hidden-file-input" multiple>
+                                    </div>
+                                    <div class="upload-menu-item" onclick="selectFile('positive')">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                                            <path
+                                                d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                                        </svg>
+                                        正样本
+                                        <input type="file" id="positiveFile" class="hidden-file-input" multiple>
+                                    </div>
+                                </div>
+                            </button>
+                        </div>
+
+                        <textarea id="chatInput" placeholder="请告诉Zero你要检测的故障形态或检测需求..."></textarea>
+
+                        <div class="input-right-actions">
+                            <button class="voice-btn" id="voiceBtn" onclick="toggleVoiceRecording()">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                                    <path d="M12 14c1.66 0 2.99-1.34 2.99-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/>
+                                </svg>
+                            </button>
+                            <button class="send-btn" id="sendBtn" onclick="sendMessage()">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="22" y1="2" x2="11" y2="13"></line>
+                                    <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                                </svg>
+                            </button>
+                            <button class="stop-btn" id="stopBtn" onclick="stopGeneration()">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="input-footer">
+                        <span class="input-hint">Enter 发送 | Shift+Enter 换行</span>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- 底部输入区 -->
-        <div class="input-area">
-            <div class="upload-section">
-                <div class="upload-group">
-                    <label>待检测样本：</label>
-                    <input type="file" id="detectFile" multiple webkitdirectory directory style="display:none">
-                    <button class="upload-btn" onclick="document.getElementById('detectFile').click()">选择文件/文件夹</button>
-                    <span id="detectCount" class="tip-text">未选择</span>
-                </div>
-                <div class="upload-group">
-                    <label>正样本：</label>
-                    <input type="file" id="positiveFile" multiple webkitdirectory directory style="display:none">
-                    <button class="upload-btn"
-                        onclick="document.getElementById('positiveFile').click()">选择文件/文件夹</button>
-                    <span id="positiveCount" class="tip-text">未选择</span>
-                </div>
+        <!-- 语音状态指示器 -->
+        <div class="voice-status" id="voiceStatus">
+            <span class="voice-status-icon" id="voiceStatusIcon">🎤</span>
+            <span class="voice-status-text" id="voiceStatusText"></span>
+            <div class="voice-waveform" id="voiceWaveform">
+                <div class="voice-waveform-bar"></div>
+                <div class="voice-waveform-bar"></div>
+                <div class="voice-waveform-bar"></div>
+                <div class="voice-waveform-bar"></div>
+                <div class="voice-waveform-bar"></div>
             </div>
+        </div>
 
-            <div class="input-row">
-                <textarea id="chatInput" placeholder="请告诉Zero你要检测的故障形态或检测需求，或者和我聊聊其它你感兴趣的话题^_*"></textarea>
-                <button id="sendBtn" onclick="sendMessage()">发送</button>
+        <!-- 记忆展示弹窗 -->
+        <div class="memory-modal" id="memoryModal">
+            <div class="memory-modal-content">
+                <div class="memory-modal-header">
+                    <h3>智能体记忆</h3>
+                    <button class="memory-modal-close" onclick="closeMemory()">✕</button>
+                </div>
+                <div class="memory-tabs">
+                    <button class="memory-tab active" onclick="switchMemoryTab('short')">短期记忆</button>
+                    <button class="memory-tab" onclick="switchMemoryTab('long')">长期记忆</button>
+                </div>
+                <div class="memory-content">
+                    <div class="memory-list" id="shortTermMemory">加载中...</div>
+                    <div class="memory-list" id="longTermMemory" style="display: none;">加载中...</div>
+                </div>
             </div>
         </div>
     </div>
 
-    <script>
-        // ========== 主题切换 ==========
-        function toggleTheme() {
-            document.body.classList.toggle('cyber');
-            const isCyber = document.body.classList.contains('cyber');
-            const btn = document.querySelector('.cyber-toggle');
-            btn.textContent = isCyber ? '浅色模式' : '暗夜模式';
-            localStorage.setItem('agent-theme', isCyber ? 'cyber' : 'default');
-        }
-
-        // 初始化主题
-        (function initTheme() {
-            const saved = localStorage.getItem('agent-theme');
-            if (saved === 'cyber') {
-                document.body.classList.add('cyber');
-                document.querySelector('.cyber-toggle').textContent = '浅色模式';
-            }
-        })();
-
-        // ========== 全局变量 ==========
-        let isSending = false;
-        const timestamp = String(Math.floor(Date.now() / 1000));
-
-        // 配置marked解析器
-        marked.setOptions({
-            breaks: true,
-            gfm: true
-        });
-
-        // 渲染Markdown（包含LaTeX公式解析）
-        function renderMarkdown(text) {
-            let html = marked.parse(text);
-            // 处理块级公式 $$...$$
-            html = html.replace(/\$\$([\s\S]+?)\$\$/g, (match, formula) => {
-                try {
-                    return katex.renderToString(formula.trim(), { displayMode: true, throwOnError: false });
-                } catch (e) {
-                    return match;
-                }
-            });
-            // 处理行内公式 $...$
-            html = html.replace(/\$([^\n$]+?)\$/g, (match, formula) => {
-                try {
-                    return katex.renderToString(formula.trim(), { displayMode: false, throwOnError: false });
-                } catch (e) {
-                    return match;
-                }
-            });
-            return html;
-        }
-
-        // ========== 文件选择计数 ==========
-        document.getElementById('positiveFile').addEventListener('change', function (e) {
-            document.getElementById('positiveCount').textContent = `已选 ${e.target.files.length} 个文件`;
-        });
-        document.getElementById('detectFile').addEventListener('change', function (e) {
-            document.getElementById('detectCount').textContent = `已选 ${e.target.files.length} 个文件`;
-        });
-
-        // ========== 发送消息（支持流式/非流式） ==========
-        async function sendMessage() {
-            const input = document.getElementById('chatInput');
-            const text = input.value.trim();
-            const positiveFiles = document.getElementById('positiveFile').files;
-            const detectFiles = document.getElementById('detectFile').files;
-            const useStream = document.getElementById('streamSwitch').checked;
-
-            if (!text && positiveFiles.length === 0 && detectFiles.length === 0) {
-                return;
-            }
-            //避免重复发送
-            if (isSending) return;
-
-            isSending = true;
-            document.getElementById('sendBtn').disabled = true;
-
-            // 添加用户消息
-            addUserMessage(text, positiveFiles.length, detectFiles.length);
-            input.value = '';
-            document.getElementById('positiveCount').textContent = '未选择';
-            document.getElementById('detectCount').textContent = '未选择';
-            scrollToBottom();
-
-            try {
-                const formData = new FormData();
-                formData.append('text', text);
-                formData.append('timestamp', timestamp);
-                formData.append('stream', useStream);
-
-                for (let file of positiveFiles) {
-                    formData.append('positiveSampleFile', file);
-                }
-                for (let file of detectFiles) {
-                    formData.append('detectSampleFile', file);
-                }
-
-                if (useStream) {
-                    // 流式输出
-                    await handleStreamResponse(formData);
-                } else {
-                    // 非流式一次性返回
-                    const loadingId = addLoadingMessage();
-                    scrollToBottom();
-
-                    const res = await fetch('/api/chat', {
-                        method: 'POST',
-                        body: formData
-                    });
-                    const data = await res.json();
-
-                    removeMessage(loadingId);
-                    if (data.success) {
-                        addAiMessage(data.reply);
-                    } else {
-                        addAiMessage(`❌ 请求失败：${data.message || '未知错误'}`);
-                    }
-                }
-
-            } catch (e) {
-                addAiMessage(`❌ 网络错误：${e.message}`);
-            } finally {
-                // 允许下一次发送
-                isSending = false;
-                document.getElementById('sendBtn').disabled = false;
-                document.getElementById('positiveFile').value = '';
-                document.getElementById('detectFile').value = '';
-                scrollToBottom();
-            }
-        }
-
-        // ========== 处理流式响应 ==========
-        async function handleStreamResponse(formData) {
-            // 创建AI消息容器
-            const msgId = 'ai-' + Date.now();
-            const container = document.getElementById('chatContainer');
-            const div = document.createElement('div');
-            div.id = msgId;
-            div.className = 'message ai';
-            div.innerHTML = `
-                <div class="avatar">Zero</div>
-                <div class="bubble markdown-body"><span class="typing-cursor"></span></div>
-            `;
-            container.appendChild(div);
-            scrollToBottom();
-
-            const bubble = div.querySelector('.bubble');
-            let fullText = '';
-            const decoder = new TextDecoder('utf-8');
-
-            const res = await fetch('/api/chat', {
-                method: 'POST',
-                body: formData
-            });
-
-            if (!res.ok) {
-                bubble.innerHTML = '❌ 请求失败';
-                return;
-            }
-
-            const reader = res.body.getReader();
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-
-                // 解码当前片段并追加
-                const chunk = decoder.decode(value, { stream: true });
-                fullText += chunk;
-
-                // 实时渲染Markdown + 公式，保留光标
-                bubble.innerHTML = renderMarkdown(fullText) + '<span class="typing-cursor"></span>';
-                scrollToBottom();
-            }
-
-            // 流结束，移除光标，最终渲染
-            bubble.innerHTML = renderMarkdown(fullText);
-            scrollToBottom();
-        }
-
-        // ========== 消息操作函数 ==========
-        function addUserMessage(text, posCount, detCount) {
-            const container = document.getElementById('chatContainer');
-            const div = document.createElement('div');
-            div.className = 'message user';
-
-            let fileInfo = '';
-            if (posCount > 0 || detCount > 0) {
-                fileInfo = `<div class="file-preview">📎 正样本 ${posCount} 个 | 待检测样本 ${detCount} 个</div>`;
-            }
-
-            div.innerHTML = `
-                <div class="avatar"></div>
-                <div class="bubble">
-                    ${text.replace(/\n/g, '<br>')}
-                    ${fileInfo}
-                </div>
-            `;
-            container.appendChild(div);
-        }
-
-        function addAiMessage(markdownText) {
-            const container = document.getElementById('chatContainer');
-            const div = document.createElement('div');
-            div.className = 'message ai';
-            div.innerHTML = `
-                <div class="avatar">Zero</div>
-                <div class="bubble markdown-body">${renderMarkdown(markdownText)}</div>
-            `;
-            container.appendChild(div);
-        }
-
-        function addLoadingMessage() {
-            const container = document.getElementById('chatContainer');
-            const id = 'loading-' + Date.now();
-            const div = document.createElement('div');
-            div.id = id;
-            div.className = 'message ai';
-            div.innerHTML = `
-                <div class="avatar">Zero</div>
-                <div class="bubble">
-                    <div class="loading-dots">
-                        <span></span><span></span><span></span>
-                    </div>
-                    <span style="margin-left:8px;color:var(--text-muted);font-size:13px;">正在分析中...</span>
-                </div>
-            `;
-            container.appendChild(div);
-            return id;
-        }
-
-        function removeMessage(id) {
-            const el = document.getElementById(id);
-            if (el) el.remove();
-        }
-
-        function scrollToBottom() {
-            const container = document.getElementById('chatContainer');
-            setTimeout(() => {
-                container.scrollTop = container.scrollHeight;
-            }, 20);
-        }
-
-        // ========== 其他功能 ==========
-        function clearChat() {
-            if (!confirm("确定清空所有对话记录吗？")) return;
-            const container = document.getElementById('chatContainer');
-            container.innerHTML = `
-                <div class="message ai">
-                    <div class="avatar">系统</div>
-                    <div class="bubble markdown-body">
-                        对话已清空，你可以重新上传样本开始检测 ✨
-                    </div>
-                </div>
-            `;
-        }
-
-        function goBack() {
-            window.location.href = "/";
-        }
-
-        // 回车发送，Shift+回车换行
-        document.getElementById('chatInput').addEventListener('keydown', function (e) {
-            if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                sendMessage();
-            }
-        });
-    </script>
+    <script src="../static/js/agent_script.js"></script>
 </body>
 
 </html>

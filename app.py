@@ -25,29 +25,42 @@ from api import DetectAPI, ChatAPI, ResultAPI, ReviewAPI
 
 class BatchUploadRequest(Request):
     """自定义请求类，支持大批量文件上传
-    
+
     继承Flask的Request类，扩展表单上传的大小限制，
     以支持单批次上传大量图片文件的场景。
-    
+
     属性说明：
     - max_form_parts: 最大表单部件数量（支持十万级单图上传）
     - max_form_memory_size: 内存中缓存的最大表单数据大小
     """
-    max_form_parts = 100000
-    max_form_memory_size = 400 * 1024 * 1024
+
+    max_form_parts = 0
+    max_form_memory_size = 0
+
+    @classmethod
+    def init_from_config(cls, config):
+        """从配置对象初始化请求类参数
+
+        Args:
+            config: 配置对象，需包含 MAX_FORM_PARTS 和 MAX_FORM_MEMORY_SIZE
+        """
+        cls.max_form_parts = config.MAX_FORM_PARTS
+        cls.max_form_memory_size = config.MAX_FORM_MEMORY_SIZE
 
 
-def check_service(host: str, port: int, timeout: int = 3, endpoint: str = "/health") -> bool:
+def check_service(
+    host: str, port: int, timeout: int = 3, endpoint: str = "/health"
+) -> bool:
     """检查HTTP服务是否可用
-    
+
     通过发送HTTP GET请求检测指定服务的健康状态。
-    
+
     Args:
         host: 服务主机地址
         port: 服务端口号
         timeout: 请求超时时间（秒）
         endpoint: 健康检查端点路径
-    
+
     Returns:
         bool: 服务可用返回True，否则返回False
     """
@@ -60,41 +73,47 @@ def check_service(host: str, port: int, timeout: int = 3, endpoint: str = "/heal
 
 def start_qwen_vl_service(config, logger):
     """启动Qwen-VL多模态大模型服务
-    
+
     检查Qwen-VL服务是否已启动，如果未启动则尝试通过启动脚本启动，
     并循环等待服务就绪。Qwen-VL服务使用vLLM部署，提供OpenAI兼容接口。
-    
+
     Args:
         config: 配置对象，包含Qwen-VL相关配置
         logger: 日志记录器
-    
+
     Returns:
         bool: 服务启动成功返回True，失败返回False
     """
-    logger.info(f"检查Qwen-VL服务状态: http://{config.QWEN_VL_HOST}:{config.QWEN_VL_PORT}")
-    
+    logger.info(
+        f"检查Qwen-VL服务状态: http://{config.QWEN_VL_HOST}:{config.QWEN_VL_PORT}"
+    )
+
     # 先检查服务是否已在运行
     if check_service(config.QWEN_VL_HOST, config.QWEN_VL_PORT, endpoint="/v1/models"):
         logger.info("Qwen-VL服务已启动")
         return True
-    
+
     logger.info("Qwen-VL服务未启动，尝试启动...")
     try:
         # 构建启动脚本路径
-        script_path = os.path.join(config.BASE_DIR, "models_sh", "start_qwenvl_vllm.sh")
+        script_path = os.path.join(config.BASE_DIR, "scripts", "start_qwenvl_vllm.sh")
         if os.path.exists(script_path):
             # 使用subprocess后台启动服务
-            subprocess.Popen(["bash", script_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            subprocess.Popen(
+                ["bash", script_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            )
             logger.info(f"已启动Qwen-VL服务脚本: {script_path}")
-            
-            # 循环等待服务启动，最多等待60秒（30次 * 2秒）
-            for i in range(30):
+
+            # 循环等待服务启动，最多等待（30次 * 2秒）
+            for i in range(150):
                 time.sleep(2)
-                if check_service(config.QWEN_VL_HOST, config.QWEN_VL_PORT, endpoint="/v1/models"):
+                if check_service(
+                    config.QWEN_VL_HOST, config.QWEN_VL_PORT, endpoint="/v1/models"
+                ):
                     logger.info("Qwen-VL服务启动成功")
                     return True
-                logger.info(f"等待Qwen-VL服务启动... ({i+1}/30)")
-            
+                logger.info(f"等待Qwen-VL服务启动... ({i+1}/150)")
+
             logger.warning("Qwen-VL服务启动超时，继续启动主程序")
             return False
         else:
@@ -107,45 +126,60 @@ def start_qwen_vl_service(config, logger):
 
 def start_grounding_dino_service(config, logger):
     """启动Grounding DINO目标检测服务
-    
+
     检查Grounding DINO服务是否已启动，如果未启动则尝试启动Python服务，
     并循环等待服务就绪。Grounding DINO用于零样本目标检测。
-    
+
     Args:
         config: 配置对象，包含Grounding DINO相关配置
         logger: 日志记录器
-    
+
     Returns:
         bool: 服务启动成功返回True，失败返回False
     """
-    logger.info(f"检查Grounding DINO服务状态: http://{config.GROUNDING_DINO_HOST}:{config.GROUNDING_DINO_PORT}")
-    
+    logger.info(
+        f"检查Grounding DINO服务状态: http://{config.GROUNDING_DINO_HOST}:{config.GROUNDING_DINO_PORT}"
+    )
+
     # 先检查服务是否已在运行
     if check_service(config.GROUNDING_DINO_HOST, config.GROUNDING_DINO_PORT):
         logger.info("Grounding DINO服务已启动")
         return True
-    
+
     logger.info("Grounding DINO服务未启动，尝试启动...")
     try:
         # 构建服务脚本路径
-        service_path = os.path.join(config.BASE_DIR, "service", "groundingdino_service.py")
+        service_path = os.path.join(
+            config.BASE_DIR, "service", "groundingdino_service.py"
+        )
         if os.path.exists(service_path):
             # 使用subprocess后台启动服务，传递配置参数
             subprocess.Popen(
-                ["python", service_path, "--model_dir", config.GROUNDING_DINO_MODEL_DIR,
-                 "--host", config.GROUNDING_DINO_HOST, "--port", str(config.GROUNDING_DINO_PORT)],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                [
+                    "python",
+                    service_path,
+                    "--model_dir",
+                    config.GROUNDING_DINO_MODEL_DIR,
+                    "--host",
+                    config.GROUNDING_DINO_HOST,
+                    "--port",
+                    str(config.GROUNDING_DINO_PORT),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
             )
             logger.info(f"已启动Grounding DINO服务: {service_path}")
-            
-            # 循环等待服务启动，最多等待120秒（60次 * 2秒）
-            for i in range(60):
+
+            # 循环等待服务启动，最多等待（30次 * 2秒）
+            for i in range(150):
                 time.sleep(2)
-                if check_service(config.GROUNDING_DINO_HOST, config.GROUNDING_DINO_PORT):
+                if check_service(
+                    config.GROUNDING_DINO_HOST, config.GROUNDING_DINO_PORT
+                ):
                     logger.info("Grounding DINO服务启动成功")
                     return True
-                logger.info(f"等待Grounding DINO服务启动... ({i+1}/60)")
-            
+                logger.info(f"等待Grounding DINO服务启动... ({i+1}/150)")
+
             logger.warning("Grounding DINO服务启动超时，继续启动主程序")
             return False
         else:
@@ -156,71 +190,75 @@ def start_grounding_dino_service(config, logger):
         return False
 
 
-def create_app(env: str = "default"):
-    """创建Flask应用实例
-    
-    应用工厂函数，负责：
-    1. 加载配置
-    2. 初始化日志
-    3. 启动依赖服务（Qwen-VL、Grounding DINO）
-    4. 初始化存储和API实例
-    5. 注册所有路由
-    
+def start_asr_service(config, logger):
+    """启动ASR语音识别服务
+
+    检查ASR服务是否已启动，如果未启动则尝试启动Python服务，
+    并循环等待服务就绪。ASR服务用于语音转文字功能。
+
     Args:
-        env: 运行环境名称（development/production/default）
-    
+        config: 配置对象，包含ASR相关配置
+        logger: 日志记录器
+
     Returns:
-        Flask: 配置好的Flask应用实例
+        bool: 服务启动成功返回True，失败返回False
     """
-    # 加载配置
-    config = get_config(env)
-
-    # 创建Flask应用
-    app = Flask(__name__)
-    app.request_class = BatchUploadRequest
-    app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
-    CORS(app)  # 启用跨域支持
-
-    # 确保上传目录存在
-    FileHelper.ensure_dir(config.UPLOADS_DIR)
-
-    # 初始化日志系统
-    logger = LoggerHelper.setup_logger(
-        name="app",
-        log_dir=config.LOGS_DIR,
-        level=config.LOG_LEVEL,
-        format_str=config.LOG_FORMAT,
-        date_format=config.LOG_DATE_FORMAT,
+    logger.info(
+        f"检查ASR服务状态: http://{config.ASR_HOST}:{config.ASR_PORT}"
     )
 
-    # 启动相关依赖服务
-    logger.info("=== 启动相关服务 ===")
-    start_qwen_vl_service(config, logger)
-    start_grounding_dino_service(config, logger)
-    logger.info("=== 服务启动检查完成 ===")
+    # 先检查服务是否已在运行
+    if check_service(config.ASR_HOST, config.ASR_PORT):
+        logger.info("ASR服务已启动")
+        return True
 
-    # 初始化存储层
-    storage = RecordStore()
+    logger.info("ASR服务未启动，尝试启动...")
+    try:
+        # 构建服务脚本路径
+        service_path = os.path.join(
+            config.BASE_DIR, "service", "asr_service.py"
+        )
+        if os.path.exists(service_path):
+            # 使用subprocess后台启动服务，传递配置参数
+            subprocess.Popen(
+                [
+                    "python",
+                    service_path,
+                    "--model_dir",
+                    config.ASR_MODEL_DIR,
+                    "--host",
+                    config.ASR_HOST,
+                    "--port",
+                    str(config.ASR_PORT),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            logger.info(f"已启动ASR服务: {service_path}")
 
-    # 初始化各API业务类
-    detect_api = DetectAPI(config, logger, storage)
-    chat_api = ChatAPI(config, logger)
-    result_api = ResultAPI(config, logger, storage)
-    review_api = ReviewAPI(config, logger)
+            # 循环等待服务启动，最多等待（30次 * 2秒）
+            for i in range(150):
+                time.sleep(2)
+                if check_service(config.ASR_HOST, config.ASR_PORT):
+                    logger.info("ASR服务启动成功")
+                    return True
+                logger.info(f"等待ASR服务启动... ({i+1}/150)")
 
-    # 注册所有路由
-    _register_routes(app, detect_api, chat_api, result_api, review_api, config)
-
-    logger.info(f"应用初始化完成，环境: {env}")
-
-    return app
+            logger.warning("ASR服务启动超时，继续启动主程序")
+            return False
+        else:
+            logger.warning(f"ASR服务文件不存在: {service_path}")
+            return False
+    except Exception as e:
+        logger.error(f"启动ASR服务失败: {e}")
+        return False
 
 
 def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
     """注册应用路由
-    
+
     将所有页面路由和API路由注册到Flask应用中。
-    
+
     Args:
         app: Flask应用实例
         detect_api: 检测API实例
@@ -238,7 +276,7 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
     @app.route("/uploads/<path:filename>")
     def serve_uploads(filename):
         """上传文件访问路由 - 提供上传文件的静态访问
-        
+
         Args:
             filename: 文件相对路径
         """
@@ -247,7 +285,7 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
     @app.route("/results")
     def results():
         """检测结果页面路由 - 渲染检测结果列表页
-        
+
         从内存存储中获取指定时间戳的检测结果，
         并将图片路径设置为原图路径供前端展示。
         """
@@ -266,9 +304,9 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
     @app.route("/detail/<string:timestamp>/<int:result_id>")
     def detail(timestamp, result_id):
         """检测详情页面路由 - 渲染单张图片的检测详情页
-        
+
         支持用户在图像上手动画框标记，以及人工复核操作。
-        
+
         Args:
             timestamp: 检测批次时间戳
             result_id: 结果ID
@@ -322,7 +360,7 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
     @app.route("/api/detect", methods=["POST"])
     def detect():
         """检测API接口 - 执行故障检测
-        
+
         接收上传的图片文件和检测参数，调用检测服务执行检测，
         保存检测结果到数据库和内存存储。
         """
@@ -330,18 +368,92 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
 
     @app.route("/api/chat", methods=["POST"])
     def chat():
-        """智能体对话API接口 - 处理智能体对话请求（待开发）"""
+        """智能体对话API接口 - 处理智能体对话请求"""
         return chat_api.chat()
+
+    @app.route("/api/chat/token-usage", methods=["GET"])
+    def chat_token_usage():
+        """获取Token使用情况API接口"""
+        return chat_api.get_token_usage()
+
+    @app.route("/api/chat/compress", methods=["POST"])
+    def chat_compress():
+        """手动压缩短期记忆API接口"""
+        return chat_api.compress_memory()
+
+    @app.route("/api/chat/feedback", methods=["POST"])
+    def chat_feedback():
+        """用户反馈API接口 - 记录用户对智能体回复的反馈"""
+        return chat_api.feedback()
+
+    @app.route("/api/chat/model-info", methods=["GET"])
+    def chat_model_info():
+        """获取模型信息API接口 - 返回模型最大上下文窗口大小"""
+        return chat_api.get_model_info()
+
+    @app.route("/api/chat/conversations", methods=["GET", "POST"])
+    def chat_conversations():
+        """获取会话列表或创建新对话API接口"""
+        if request.method == 'GET':
+            return chat_api.get_conversations()
+        else:
+            return chat_api.create_conversation()
+
+    @app.route("/api/chat/conversations/<string:session_id>", methods=["GET", "DELETE"])
+    def chat_conversation(session_id):
+        """获取会话历史记录或删除对话API接口"""
+        if request.method == 'GET':
+            return chat_api.get_conversation_history(session_id)
+        else:
+            return chat_api.delete_conversation(session_id)
+
+    @app.route("/api/chat/conversations/<string:session_id>/full", methods=["GET"])
+    def chat_full_conversation_history(session_id):
+        """获取完整会话历史记录API接口"""
+        return chat_api.get_full_conversation_history(session_id)
+
+    @app.route("/api/chat/conversations/<string:session_id>/title", methods=["PUT"])
+    def chat_update_title(session_id):
+        """更新会话标题API接口"""
+        return chat_api.update_conversation_title()
+
+    @app.route("/api/chat/conversations/open", methods=["POST"])
+    def chat_open_conversation():
+        """打开指定标题的对话API接口"""
+        return chat_api.open_conversation()
+
+    @app.route("/api/chat/last-conversation", methods=["GET", "POST"])
+    def chat_last_conversation():
+        """获取或记录上次退出时的会话API接口"""
+        if request.method == 'GET':
+            return chat_api.get_last_conversation()
+        else:
+            return chat_api.record_last_conversation()
+
+    @app.route("/api/chat/memory", methods=["GET"])
+    def chat_memory():
+        """获取智能体记忆内容API接口"""
+        return chat_api.get_memory()
 
     @app.route("/api/waiting-content", methods=["GET"])
     def waiting_content():
         """等待内容API接口 - 获取检测等待时展示的内容（笑话/典故等）"""
         return detect_api.get_waiting_content()
 
+    @app.route("/api/speech-to-text", methods=["POST"])
+    def speech_to_text():
+        """语音转文字API接口 - 将音频文件转换为文本"""
+        return chat_api.speech_to_text()
+
     @app.route("/api/review/confirm", methods=["POST"])
     def review_confirm():
         """确认入库API接口 - 将检测结果确认为故障并入库"""
         return review_api.confirm_fault()
+
+    @app.route("/api/review/batch-confirm", methods=["POST"])
+    def review_batch_confirm():
+        """批量确认入库API接口 - 将当前页的异常结果批量确认为故障并入库"""
+        return review_api.batch_confirm_fault()
 
     @app.route("/api/review/missed", methods=["POST"])
     def review_missed():
@@ -359,16 +471,81 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
         return review_api.get_library_data()
 
 
+def create_app(env: str = "default"):
+    """创建Flask应用实例
+
+    应用工厂函数，负责：
+    1. 加载配置
+    2. 初始化日志
+    3. 启动依赖服务（Qwen-VL、Grounding DINO）
+    4. 初始化存储和API实例
+    5. 注册所有路由
+
+    Args:
+        env: 运行环境名称（development/production/default）
+
+    Returns:
+        Flask: 配置好的Flask应用实例
+    """
+    # 加载配置
+    config = get_config(env)
+
+    # 从配置初始化自定义请求类参数
+    BatchUploadRequest.init_from_config(config)
+
+    # 创建Flask应用
+    app = Flask(__name__)
+    app.request_class = BatchUploadRequest
+    app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
+    CORS(app)  # 启用跨域支持
+
+    # 确保上传目录存在
+    FileHelper.ensure_dir(config.UPLOADS_DIR)
+
+    # 初始化日志系统
+    logger = LoggerHelper.setup_logger(
+        name="app",
+        log_dir=config.LOGS_DIR,
+        level=config.LOG_LEVEL,
+        format_str=config.LOG_FORMAT,
+        date_format=config.LOG_DATE_FORMAT,
+    )
+
+    # 启动相关依赖服务
+    logger.info("=== 启动相关服务 ===")
+    start_qwen_vl_service(config, logger)
+    start_grounding_dino_service(config, logger)
+    start_asr_service(config, logger)
+    logger.info("=== 服务启动检查完成 ===")
+
+    # 初始化存储层
+    storage = RecordStore()
+
+    # 初始化各API业务类
+    detect_api = DetectAPI(config, logger, storage)
+    chat_api = ChatAPI(config, logger)
+    result_api = ResultAPI(config, logger, storage)
+    review_api = ReviewAPI(config, logger)
+
+    # 注册所有路由
+    _register_routes(app, detect_api, chat_api, result_api, review_api, config)
+
+    logger.info(f"应用初始化完成，环境: {env}")
+
+    return app
+
+
 if __name__ == "__main__":
     """主程序入口
-    
-    启动Flask开发服务器，监听0.0.0.0:5000端口。
+
+    启动Flask开发服务器，监听配置中指定的地址和端口。
     生产环境建议使用Gunicorn或uWSGI部署。
     """
+    config = get_config("default")
     app = create_app("default")
     app.run(
-        debug=False,
-        host="0.0.0.0",
-        port=5000,
+        debug=config.DEBUG,
+        host=config.HOST,
+        port=config.PORT,
         use_reloader=False,
     )

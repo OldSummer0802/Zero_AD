@@ -152,22 +152,36 @@ class PatchcoreService:
         # 验证输入目录是否存在
         if not os.path.isdir(normal_images_dir) or not os.path.isdir(test_images_dir):
             if self.logger:
-                self.logger.warning(f"Patchcore检测：目录不存在 - normal={normal_images_dir}, test={test_images_dir}")
+                self.logger.warning(
+                    f"Patchcore检测：目录不存在 - normal={normal_images_dir}, test={test_images_dir}"
+                )
             return results
 
         # 获取正常样本和测试样本的图片文件列表
-        normal_files = [f for f in os.listdir(normal_images_dir) if f.endswith((".jpg", ".png", ".jpeg"))]
-        test_files = [f for f in os.listdir(test_images_dir) if f.endswith((".jpg", ".png", ".jpeg"))]
+        normal_files = [
+            f
+            for f in os.listdir(normal_images_dir)
+            if f.endswith((".jpg", ".png", ".jpeg"))
+        ]
+        test_files = [
+            f
+            for f in os.listdir(test_images_dir)
+            if f.endswith((".jpg", ".png", ".jpeg"))
+        ]
 
         # 验证样本数量
         if not normal_files or not test_files:
             if self.logger:
-                self.logger.warning(f"Patchcore检测：正样本或测试样本为空 - normal={len(normal_files)}, test={len(test_files)}")
+                self.logger.warning(
+                    f"Patchcore检测：正样本或测试样本为空 - normal={len(normal_files)}, test={len(test_files)}"
+                )
             return results
 
         try:
             if self.logger:
-                self.logger.info(f"Patchcore检测：开始初始化，正样本数={len(normal_files)}，测试样本数={len(test_files)}")
+                self.logger.info(
+                    f"Patchcore检测：开始初始化，正样本数={len(normal_files)}，测试样本数={len(test_files)}"
+                )
 
             # 构建数据集模块，使用 anomalib 的 Folder 数据格式
             datamodule = Folder(
@@ -175,10 +189,10 @@ class PatchcoreService:
                 root=normal_images_dir,
                 normal_dir=normal_images_dir,
                 abnormal_dir=None,  # 无监督模式，不需要异常样本
-                mask_dir=None,      # 不需要掩码标签
+                mask_dir=None,  # 不需要掩码标签
                 train_batch_size=self.config.PATCHCORE_BATCH_SIZE,
                 eval_batch_size=self.config.PATCHCORE_BATCH_SIZE,
-                seed=2026,  # 随机种子，保证可复现性
+                seed=self.config.PATCHCORE_SEED,  # 随机种子，保证可复现性
             )
             datamodule.setup()
 
@@ -187,7 +201,7 @@ class PatchcoreService:
 
             # 初始化 Patchcore 模型
             model = Patchcore(
-                backbone=self.config.PATCHCORE_BACKBONE,         # 骨干网络
+                backbone=self.config.PATCHCORE_BACKBONE,  # 骨干网络
                 num_neighbors=self.config.PATCHCORE_NUM_NEIGHBORS,  # 最近邻数量
                 coreset_sampling_ratio=self.config.PATCHCORE_CORESET_SAMPLING_RATIO,  # 核心集采样比例
                 visualizer=False,  # 禁用内置可视化，使用自定义的后处理
@@ -195,7 +209,7 @@ class PatchcoreService:
 
             # 初始化训练引擎
             engine = Engine(
-                default_root_dir="/tmp/patchcore_temp",  # 临时文件目录
+                default_root_dir=self.config.PATCHCORE_TEMP_DIR,  # 临时文件目录
                 logger=None,  # 禁用 anomalib 内置日志
             )
 
@@ -243,21 +257,25 @@ class PatchcoreService:
                 else:
                     status = "正常"
 
-                # 计算置信度：异常时使用异常分数，正常时为0
-                max_confidence = anomaly_score if pred_label == 1 else 0
+                # 计算置信度：始终使用模型输出的异常分数作为置信度
+                max_confidence = anomaly_score
 
-                results.append({
-                    "filename": img_filename,
-                    "original_path": img_path,
-                    "status": status,
-                    "confidence": round(max_confidence, 4),
-                    "method": "patchcore",
-                    "bboxes": bboxes,
-                    "mask": pred_mask.tolist(),  # 转换为列表便于序列化
-                })
+                results.append(
+                    {
+                        "filename": img_filename,
+                        "original_path": img_path,
+                        "status": status,
+                        "confidence": round(max_confidence, 4),
+                        "method": "patchcore",
+                        "bboxes": bboxes,
+                        "mask": pred_mask.tolist(),  # 转换为列表便于序列化
+                    }
+                )
 
                 if self.logger:
-                    self.logger.info(f"Patchcore检测：{img_filename} - {status}，置信度={max_confidence:.4f}")
+                    self.logger.info(
+                        f"Patchcore检测：{img_filename} - {status}，置信度={max_confidence:.4f}"
+                    )
 
             if self.logger:
                 self.logger.info(f"Patchcore检测：完成，共检测{len(results)}张图片")
@@ -269,6 +287,7 @@ class PatchcoreService:
             else:
                 print(f"Patchcore检测失败: {str(e)}")
                 import traceback
+
                 traceback.print_exc()
 
         return results

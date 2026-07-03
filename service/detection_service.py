@@ -167,43 +167,53 @@ class DetectionService:
         if use_patchcore and use_grounding:
             if self.logger:
                 self.logger.info("故障检测：并发执行Patchcore和Grounding DINO检测")
-            
+
             # 使用 Qwen-VL 将用户描述转换为 Grounding DINO 要求的格式
             grounding_prompt = description
             if self.logger:
-                self.logger.info(f"故障检测：转换Grounding DINO提示词，原文本='{description}'")
+                self.logger.info(
+                    f"故障检测：转换Grounding DINO提示词，原文本='{description}'"
+                )
             try:
                 grounding_prompt = self.qwen_vl.convert_to_grounding_prompt(description)
                 if self.logger:
-                    self.logger.info(f"故障检测：Grounding DINO提示词转换完成，转换后='{grounding_prompt}'")
+                    self.logger.info(
+                        f"故障检测：Grounding DINO提示词转换完成，转换后='{grounding_prompt}'"
+                    )
             except Exception as e:
                 if self.logger:
-                    self.logger.warning(f"故障检测：Grounding DINO提示词转换失败，使用原文本: {e}")
+                    self.logger.warning(
+                        f"故障检测：Grounding DINO提示词转换失败，使用原文本: {e}"
+                    )
                 grounding_prompt = description
-            
+
             # 使用线程池并发执行两种检测
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-                patchcore_future = executor.submit(self._run_patchcore, normal_dir, detect_dir)
-                grounding_future = executor.submit(self._run_grounding, detect_images, grounding_prompt)
-                
+                patchcore_future = executor.submit(
+                    self._run_patchcore, normal_dir, detect_dir
+                )
+                grounding_future = executor.submit(
+                    self._run_grounding, detect_images, grounding_prompt
+                )
+
                 # 等待两个任务完成并获取结果
                 patchcore_results = patchcore_future.result()
                 grounding_results = grounding_future.result()
-            
+
             # 收集 Patchcore 检测结果，按文件名分组
             for result in patchcore_results:
                 key = result["filename"]
                 if key not in all_detections:
                     all_detections[key] = []
                 all_detections[key].append(result)
-            
+
             # 收集 Grounding DINO 检测结果，按文件名分组
             for result in grounding_results:
                 key = result["filename"]
                 if key not in all_detections:
                     all_detections[key] = []
                 all_detections[key].append(result)
-            
+
             if self.logger:
                 self.logger.info(
                     f"故障检测：并发检测完成，Patchcore={len(patchcore_results)}个结果，Grounding DINO={len(grounding_results)}个结果"
@@ -226,23 +236,31 @@ class DetectionService:
         elif use_grounding:
             if self.logger:
                 self.logger.info("故障检测：开始执行Grounding DINO检测")
-            
+
             # 转换提示词格式
             grounding_prompt = description
             if self.logger:
-                self.logger.info(f"故障检测：转换Grounding DINO提示词，原文本='{description}'")
+                self.logger.info(
+                    f"故障检测：转换Grounding DINO提示词，原文本='{description}'"
+                )
             try:
                 grounding_prompt = self.qwen_vl.convert_to_grounding_prompt(description)
                 if self.logger:
-                    self.logger.info(f"故障检测：Grounding DINO提示词转换完成，转换后='{grounding_prompt}'")
+                    self.logger.info(
+                        f"故障检测：Grounding DINO提示词转换完成，转换后='{grounding_prompt}'"
+                    )
             except Exception as e:
                 if self.logger:
-                    self.logger.warning(f"故障检测：Grounding DINO提示词转换失败，使用原文本: {e}")
+                    self.logger.warning(
+                        f"故障检测：Grounding DINO提示词转换失败，使用原文本: {e}"
+                    )
                 grounding_prompt = description
-            
+
             if self.logger:
-                self.logger.info(f"故障检测：Grounding DINO检测参数 - prompt='{grounding_prompt}', threshold={self.config.GROUNDING_DINO_THRESHOLD}")
-            
+                self.logger.info(
+                    f"故障检测：Grounding DINO检测参数 - prompt='{grounding_prompt}', threshold={self.config.GROUNDING_DINO_THRESHOLD}"
+                )
+
             grounding_results = self._run_grounding(detect_images, grounding_prompt)
             for result in grounding_results:
                 key = result["filename"]
@@ -357,9 +375,11 @@ class DetectionService:
         results = []
         # 构造 Grounding DINO 服务的检测接口 URL
         url = f"http://{self.config.GROUNDING_DINO_HOST}:{self.config.GROUNDING_DINO_PORT}/api/detect"
-        
+
         if self.logger:
-            self.logger.info(f"Grounding DINO请求：URL={url}, prompt='{prompt}', threshold={self.config.GROUNDING_DINO_THRESHOLD}")
+            self.logger.info(
+                f"Grounding DINO请求：URL={url}, prompt='{prompt}', threshold={self.config.GROUNDING_DINO_THRESHOLD}"
+            )
 
         # 逐个处理每张图片（当前版本为单张串行调用）
         for img_path in test_images:
@@ -373,19 +393,25 @@ class DetectionService:
 
                 try:
                     if self.logger:
-                        self.logger.info(f"Grounding DINO检测：{os.path.basename(img_path)}，发送请求...")
+                        self.logger.info(
+                            f"Grounding DINO检测：{os.path.basename(img_path)}，发送请求..."
+                        )
                     # 发送 HTTP POST 请求进行检测
                     response = requests.post(url, files=files, data=data, timeout=60)
-                    
+
                     if self.logger:
-                        self.logger.info(f"Grounding DINO响应：status={response.status_code}")
-                    
+                        self.logger.info(
+                            f"Grounding DINO响应：status={response.status_code}"
+                        )
+
                     # 处理成功响应
                     if response.status_code == 200:
                         result = response.json()
                         if self.logger:
-                            self.logger.info(f"Grounding DINO结果：success={result.get('success')}, 检测数量={len(result.get('results', []))}")
-                        
+                            self.logger.info(
+                                f"Grounding DINO结果：success={result.get('success')}, 检测数量={len(result.get('results', []))}"
+                            )
+
                         # 解析检测结果
                         if result.get("success") and result.get("results"):
                             det_result = result["results"][0]
@@ -395,7 +421,9 @@ class DetectionService:
                             labels = [det["label"] for det in detections]
 
                             if self.logger:
-                                self.logger.info(f"Grounding DINO检测到{len(detections)}个目标：labels={labels}, scores={scores}")
+                                self.logger.info(
+                                    f"Grounding DINO检测到{len(detections)}个目标：labels={labels}, scores={scores}"
+                                )
 
                             # 判定状态：有检测框则为异常
                             status = "异常" if bboxes else "正常"
@@ -421,10 +449,14 @@ class DetectionService:
                                 )
                         else:
                             if self.logger:
-                                self.logger.warning(f"Grounding DINO检测失败：{result.get('message', '未知错误')}")
+                                self.logger.warning(
+                                    f"Grounding DINO检测失败：{result.get('message', '未知错误')}"
+                                )
                     else:
                         if self.logger:
-                            self.logger.error(f"Grounding DINO HTTP错误：{response.status_code} - {response.text}")
+                            self.logger.error(
+                                f"Grounding DINO HTTP错误：{response.status_code} - {response.text}"
+                            )
                 except Exception as e:
                     if self.logger:
                         self.logger.error(
@@ -495,7 +527,8 @@ class DetectionService:
             # 初始化最终结果
             final_status = "正常"
             final_bboxes = []
-            final_confidence = 0.0
+            # 使用所有检测方法中的最高置信度作为初始值，确保正常图片也显示模型真实输出的置信度
+            final_confidence = max(method_confidences.values(), default=0.0)
 
             # 标记是否需要 Qwen-VL 二次判定
             need_qwen = False
@@ -505,7 +538,7 @@ class DetectionService:
             for det in detections:
                 method = det["method"]
                 confidence = det["confidence"]
-                
+
                 # Patchcore 阈值规则
                 if method == "patchcore":
                     high_thresh = self.config.PATCHCORE_HIGH_THRESHOLD
@@ -515,7 +548,9 @@ class DetectionService:
                         final_status = "异常"
                         final_confidence = max(final_confidence, confidence)
                         final_bboxes.extend(det.get("bboxes", []))
-                        process_log.append(f"Patchcore检测：置信度={confidence:.4f} >= {high_thresh}，直接判定异常")
+                        process_log.append(
+                            f"Patchcore检测：置信度={confidence:.4f} >= {high_thresh}，直接判定异常"
+                        )
                     # 中等置信度：需要二次判定
                     elif low_thresh <= confidence < high_thresh:
                         need_qwen = True
@@ -523,8 +558,10 @@ class DetectionService:
                         process_log.append(qwen_reason)
                     # 低置信度：正常
                     else:
-                        process_log.append(f"Patchcore检测：置信度={confidence:.4f} < {low_thresh}，判定正常")
-                
+                        process_log.append(
+                            f"Patchcore检测：置信度={confidence:.4f} < {low_thresh}，判定正常"
+                        )
+
                 # Grounding DINO 阈值规则
                 elif method == "grounding_dino":
                     high_thresh = self.config.GROUNDING_DINO_HIGH_THRESHOLD
@@ -534,7 +571,9 @@ class DetectionService:
                         final_status = "异常"
                         final_confidence = max(final_confidence, confidence)
                         final_bboxes.extend(det.get("bboxes", []))
-                        process_log.append(f"Grounding DINO检测：置信度={confidence:.4f} >= {high_thresh}，直接判定异常")
+                        process_log.append(
+                            f"Grounding DINO检测：置信度={confidence:.4f} >= {high_thresh}，直接判定异常"
+                        )
                     # 中等置信度：需要二次判定
                     elif low_thresh <= confidence < high_thresh:
                         need_qwen = True
@@ -542,14 +581,18 @@ class DetectionService:
                         process_log.append(qwen_reason)
                     # 低置信度：正常
                     else:
-                        process_log.append(f"Grounding DINO检测：置信度={confidence:.4f} < {low_thresh}，判定正常")
+                        process_log.append(
+                            f"Grounding DINO检测：置信度={confidence:.4f} < {low_thresh}，判定正常"
+                        )
 
             # 如果需要二次判定且尚未被直接判定为异常，则调用 Qwen-VL
             if need_qwen and final_status != "异常":
                 if self.logger:
-                    self.logger.info(f"结果合并：{filename} - {qwen_reason}，需要二次判定")
+                    self.logger.info(
+                        f"结果合并：{filename} - {qwen_reason}，需要二次判定"
+                    )
                 process_log.append("开始Qwen-VL二次判定")
-                
+
                 # 调用 Qwen-VL 进行二次判定
                 qwen_result = self.qwen_vl.detect_abnormality(img_path)
                 if qwen_result.get("is_abnormal"):
@@ -688,13 +731,13 @@ class DetectionService:
             if result["status"] == "异常" and result["bboxes"]:
                 for bbox in result["bboxes"]:
                     x1, y1, x2, y2 = bbox
-                    
+
                     # 确保边界框坐标在图片范围内（防止越界）
                     x1 = max(0, min(int(x1), img_width - 1))
                     y1 = max(0, min(int(y1), img_height - 1))
                     x2 = max(0, min(int(x2), img_width - 1))
                     y2 = max(0, min(int(y2), img_height - 1))
-                    
+
                     # 绘制黄色矩形框，线宽3像素
                     draw.rectangle([x1, y1, x2, y2], outline="yellow", width=3)
 

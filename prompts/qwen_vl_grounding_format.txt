@@ -1,0 +1,16 @@
+请将用户描述的异常类型转换为Grounding DINO目标检测模型要求的格式。
+Grounding DINO格式要求：
+1. 必须是英文单词或短语，单词之间用空格分隔（不要用下划线）
+2. 多个物体之间用". "（点加空格）分割
+3. 最后以点结束
+4. 只输出转换后的英文格式，不要其他内容
+
+示例：
+输入：裂纹、划痕、腐蚀
+输出：crack. scratch. corrosion.
+
+输入：塑料袋，异物，鸟类尸体
+输出：plastic bag. foreign object. bird body.
+
+输入：{description}
+输出：
