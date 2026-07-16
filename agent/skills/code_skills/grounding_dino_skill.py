@@ -10,32 +10,46 @@ import os
 import json
 from typing import List, Dict, Any
 from service.groundingdino_service import GroundingDinoService
+from ..base_skill import BaseSkill
 
 
-class GroundingDinoSkill:
-    """Grounding DINO检测技能"""
+class GroundingDinoSkill(BaseSkill):
+    skill_name = "grounding_dino_detect"
+    skill_display_name = "Grounding DINO检测"
+    skill_description = "调用Grounding DINO进行故障检测"
+    skill_keywords = ["grounding dino", "grounding检测", "物体检测"]
+    skill_version = "1.0.0"
+    required_tools = []
 
-    def __init__(self, config, logger=None):
-        self.config = config
-        self.logger = logger
+    skill_params = {
+        "type": "object",
+        "required": ["image_paths"],
+        "properties": {
+            "image_paths": {
+                "type": "array",
+                "description": "待检测图像路径列表"
+            },
+            "description": {
+                "type": "string",
+                "description": "故障描述文本",
+                "default": ""
+            }
+        }
+    }
+
+    def __init__(self, config=None, logger=None, tool_executor=None, body=None, **kwargs):
+        super().__init__(config, logger, tool_executor, body, **kwargs)
         self.grounding_service = None
 
     def _get_service(self):
-        """获取Grounding DINO服务实例"""
         if self.grounding_service is None:
             self.grounding_service = GroundingDinoService(config=self.config, logger=self.logger)
         return self.grounding_service
 
-    def detect(self, image_paths: List[str], description: str = "") -> Dict[str, Any]:
-        """执行Grounding DINO检测
+    def run(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        image_paths = params["image_paths"]
+        description = params.get("description", "")
 
-        Args:
-            image_paths: 待检测图像路径列表
-            description: 故障描述文本
-
-        Returns:
-            检测结果
-        """
         try:
             service = self._get_service()
 
@@ -69,8 +83,7 @@ class GroundingDinoSkill:
             }
 
         except Exception as e:
-            if self.logger:
-                self.logger.error(f"Grounding DINO检测失败: {e}")
+            self._log(f"Grounding DINO检测失败: {e}", level="error")
             return {
                 'success': False,
                 'error': str(e),

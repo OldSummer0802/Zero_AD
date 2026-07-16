@@ -3,10 +3,10 @@
 """
 故障检测接口业务逻辑模块
 
-本模块实现了Zero_AD系统的核心检测功能API，负责处理用户的故障检测请求。
+本模块实现了Zero_AD系统-普通模式的核心故障检测功能API，负责处理用户的故障检测请求。
 检测流程概述：
-    1. 接收用户上传的正样本图片和待检测图片
-    2. 创建按时间戳命名的目录结构存储上传文件
+    1. 接收用户上传的待检测图片和正样本图片/异常故障形态描述文本
+    2. 在uploads文件夹下创建按时间戳命名的目录结构存储上传文件
     3. 校验输入参数（待检测样本不能为空，正样本和描述不能同时为空）
     4. 调用检测服务执行故障检测（支持PatchCore和Grounding两种检测方式）
     5. 将检测结果保存到存储系统和数据库
@@ -89,6 +89,7 @@ class DetectAPI:
         self.detection_service = DetectionService(config, logger)
         self.content_service = ContentService(self.db, config, logger)
 
+    # 普通模式 故障检测入口
     def detect(self):
         """执行故障检测主接口
 
@@ -116,34 +117,41 @@ class DetectAPI:
             Exception: 其他未知异常，返回500错误
         """
         try:
-            self.logger.info("检测接口：收到检测请求")
+            self.logger.info("普通模式:检测接口：收到检测请求")
 
             # ========== 1. 参数解析 ==========
             positive_sample = request.form.get("positiveSample", "").strip()
             detect_sample = request.form.get("detectSample", "").strip()
             description = request.form.get("description", "").strip()
             timestamp = request.form.get("timestamp", CommonHelper.generate_timestamp())
-
-            self.logger.info(f"检测接口：参数 - positive_sample={positive_sample}, detect_sample={detect_sample}, description={description}, timestamp={timestamp}")
+            self.logger.info(
+                f"普通模式:检测接口：参数 - positive_sample={positive_sample}, detect_sample={detect_sample}, description={description}, timestamp={timestamp}"
+            )
 
             # ========== 2. 参数校验 ==========
             # 待检测样本路径不能为空
             if not detect_sample:
-                self.logger.warning("检测接口：待检测样本路径为空")
-                raise ValidationException("待检测样本路径不能为空")
+                self.logger.warning("普通模式:检测接口：待检测样本路径为空")
+                raise ValidationException("普通模式:待检测样本路径不能为空")
 
             # 正样本路径和异常故障形态描述不能同时为空，至少需要一种检测依据
             if not positive_sample and not description:
-                self.logger.warning("检测接口：正样本路径和异常故障形态描述同时为空")
-                raise ValidationException("正样本路径和异常故障形态描述不能同时为空")
+                self.logger.warning(
+                    "普通模式:检测接口：正样本路径和异常故障形态描述同时为空"
+                )
+                raise ValidationException(
+                    "普通模式:正样本路径和异常故障形态描述不能同时为空"
+                )
 
             # ========== 3. 创建目录结构 ==========
             # 按时间戳创建独立目录，每个检测批次隔离存储
             timestamp_dir = os.path.join(self.config.UPLOADS_DIR, timestamp)
-            normal_dir = os.path.join(timestamp_dir, "normal")      # 正样本目录
+            normal_dir = os.path.join(timestamp_dir, "normal")  # 正样本目录
             detect_dir = os.path.join(timestamp_dir, "aim_detect")  # 待检测样本目录
 
-            self.logger.info(f"检测接口：创建目录 - normal_dir={normal_dir}, detect_dir={detect_dir}")
+            self.logger.info(
+                f"普通模式:检测接口：创建目录 - normal_dir={normal_dir}, detect_dir={detect_dir}"
+            )
 
             # 确保目录存在，不存在则创建
             FileHelper.ensure_dir(normal_dir)
@@ -168,12 +176,18 @@ class DetectAPI:
             )
 
             # 统计上传文件数量
-            normal_count = len(os.listdir(normal_dir)) if os.path.exists(normal_dir) else 0
-            detect_count = len(os.listdir(detect_dir)) if os.path.exists(detect_dir) else 0
-            self.logger.info(f"检测接口：文件上传完成 - 正样本={normal_count}张，待检测={detect_count}张")
+            normal_count = (
+                len(os.listdir(normal_dir)) if os.path.exists(normal_dir) else 0
+            )
+            detect_count = (
+                len(os.listdir(detect_dir)) if os.path.exists(detect_dir) else 0
+            )
+            self.logger.info(
+                f"普通模式:检测接口：文件上传完成 - 正样本={normal_count}张，待检测={detect_count}张"
+            )
 
             # ========== 5. 执行故障检测 ==========
-            self.logger.info("检测接口：开始执行检测")
+            self.logger.info("普通模式:检测接口：开始执行检测")
             detect_start_time = time.time()  # 记录检测开始时间
             result_list = self._perform_detection(detect_dir, normal_dir, description)
             detect_end_time = time.time()  # 记录检测结束时间
@@ -182,14 +196,17 @@ class DetectAPI:
             avg_detect_time = detect_duration / len(result_list) if result_list else 0
 
             # ========== 6. 保存检测结果 ==========
-            self.logger.info("检测接口：存储检测结果")
+            self.logger.info("普通模式:检测接口：存储检测结果")
             # 保存到内存/文件存储（用于快速查询）
             self.storage.save(timestamp, result_list)
-
             # 逐条保存到数据库（用于持久化和复杂查询）
             for result in result_list:
                 # 将处理日志序列化为JSON字符串存储
-                process_log = json.dumps(result.get("process_log", []), ensure_ascii=False) if result.get("process_log") else ""
+                process_log = (
+                    json.dumps(result.get("process_log", []), ensure_ascii=False)
+                    if result.get("process_log")
+                    else ""
+                )
                 self.db.insert_result(
                     timestamp,
                     {
@@ -197,12 +214,16 @@ class DetectAPI:
                         "status": result.get("status", "unknown"),
                         "confidence": result.get("confidence", 0.0),
                         "description": result.get("description", ""),
-                        "bbox": json.dumps(result.get("bboxes", []), ensure_ascii=False) if result.get("bboxes") else "",
+                        "bbox": (
+                            json.dumps(result.get("bboxes", []), ensure_ascii=False)
+                            if result.get("bboxes")
+                            else ""
+                        ),
                         "image_path": result.get("original_path", ""),
                         "result_image_path": result.get("result_image_path", ""),
                         "method": result.get("method", ""),
                         "process_log": process_log,
-                    }
+                    },
                 )
 
             # ========== 7. 记录批次统计信息 ==========
@@ -216,7 +237,9 @@ class DetectAPI:
             if description:
                 detect_type += "+grounding" if detect_type else "grounding"
 
-            self.logger.info(f"检测接口：保存批次记录到数据库 - 总数={len(result_list)}, 异常={abnormal_count}, 类型={detect_type}, 耗时={detect_duration:.2f}秒")
+            self.logger.info(
+                f"普通模式:检测接口：保存批次记录到数据库 - 总数={len(result_list)}, 异常={abnormal_count}, 类型={detect_type}, 耗时={detect_duration:.2f}秒"
+            )
             # 保存批次记录到数据库（包含检测耗时）
             self.db.insert_record(
                 timestamp,
@@ -234,21 +257,24 @@ class DetectAPI:
                 result["avg_detect_time"] = avg_detect_time
 
             self.logger.info(
-                f"批次 {timestamp} 检测完成，共处理 {len(result_list)} 张图片，异常 {abnormal_count} 张"
+                f"普通模式:批次 {timestamp} 检测完成，共处理 {len(result_list)} 张图片，异常 {abnormal_count} 张"
             )
 
             # ========== 8. 返回响应 ==========
-            return jsonify(success_response(data={"timestamp": timestamp}, message="检测完成"))
+            return jsonify(
+                success_response(data={"timestamp": timestamp}, message="检测完成")
+            )
 
         except ValidationException as e:
             # 参数校验异常，返回400状态码
-            self.logger.warning(f"检测接口：参数校验失败 - {e.message}")
-            return error_response(e.message, status_code=400)
+            self.logger.warning(f"普通模式:检测接口：参数校验失败 - {e.message}")
+            return error_response("普通模式:" + e.message, status_code=400)
         except Exception as e:
             # 其他未知异常，记录完整堆栈信息
-            self.logger.error(f"检测接口异常: {traceback.format_exc()}")
-            return error_response("检测失败", str(e))
+            self.logger.error(f"普通模式:检测接口异常: {traceback.format_exc()}")
+            return error_response("普通模式:检测失败", str(e))
 
+    # 普通模式检测逻辑
     def _perform_detection(
         self, detect_dir: str, normal_dir: str, description: str
     ) -> list:
@@ -285,7 +311,9 @@ class DetectAPI:
         has_normal_files = len(os.listdir(normal_dir)) > 0
         normal_dir_to_use = normal_dir if has_normal_files else None
 
-        self.logger.info(f"检测执行：检测目录={detect_dir}, 正样本目录={normal_dir_to_use}, 描述={description}")
+        self.logger.info(
+            f"普通模式:检测执行：检测目录={detect_dir}, 正样本目录={normal_dir_to_use}, 描述={description}"
+        )
 
         # 调用检测服务执行实际检测
         results = self.detection_service.detect(
@@ -300,11 +328,12 @@ class DetectAPI:
 
         return results
 
+    # 获取普通模式故障检测时前端显示的等待内容(笑话/典故等)
     def get_waiting_content(self):
         """获取等待时展示的内容（笑话/典故等）
 
         当用户等待检测结果时，提供趣味内容展示，提升用户体验。
-        内容类型随机选择：笑话(joke)、故事(story)、成语典故(idiom)。
+        内容类型随机选择：笑话(joke)、故事(story)、成语典故(idiom)等。
 
         请求参数（query参数）：
             无

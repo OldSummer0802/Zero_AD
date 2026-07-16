@@ -177,12 +177,22 @@
                     <button class="memory-tab active" onclick="switchMemoryTab('short')">短期记忆</button>
                     <button class="memory-tab" onclick="switchMemoryTab('long')">长期记忆</button>
                 </div>
+                <div class="memory-subtabs" id="longTermSubtabs" style="display: none;">
+                    <button class="memory-subtab active" onclick="switchLongTermTab('structured')">📋 结构化记忆</button>
+                    <button class="memory-subtab" onclick="switchLongTermTab('unstructured')">📝 非结构化记忆</button>
+                </div>
                 <div class="memory-content">
                     <div class="memory-list" id="shortTermMemory">加载中...</div>
-                    <div class="memory-list" id="longTermMemory" style="display: none;">加载中...</div>
+                    <div class="memory-list" id="longTermStructured" style="display: none;">加载中...</div>
+                    <div class="memory-list" id="longTermUnstructured" style="display: none;">加载中...</div>
                 </div>
             </div>
         </div>
+    </div>
+
+    <div class="image-lightbox" id="imageLightbox" onclick="closeLightbox()">
+        <button class="image-lightbox-close" onclick="closeLightbox(event)">✕</button>
+        <img id="lightboxImage" src="" alt="Full size image">
     </div>
 
     <script src="../static/js/agent_script.js"></script>

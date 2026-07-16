@@ -29,6 +29,8 @@ import os
 import requests
 import base64
 import json
+import re
+import traceback
 from typing import Optional, Dict, Any, List
 
 
@@ -114,19 +116,18 @@ class QwenVLService:
         with open(image_path, "rb") as f:
             return base64.b64encode(f.read()).decode("utf-8")
 
+    # 普通模式-调用qwen-vl进行异常检测（两阶段处理）
     def detect_abnormality(
         self, image_path: str, description: str = ""
     ) -> Dict[str, Any]:
-        """调用 Qwen-VL 进行异常检测
+        """调用 Qwen-VL 进行异常检测（两阶段处理）
+
+        第一阶段：让Qwen-VL输出对当前待检测图片的描述
+        第二阶段：将输出的描述再输入到Qwen-VL，让Qwen-VL进行相关异常信息的提取
 
         分析输入图片，判断是否存在异常情况，并返回异常检测结果。
         这是故障检测系统中二次判定的核心环节，用于对 Patchcore 和 Grounding DINO
         检测结果处于模糊区间的图片进行最终判定。
-
-        请求格式（OpenAI 兼容）：
-            messages 数组包含用户消息，content 是多模态内容数组：
-            - type: "text" - 文本提示词
-            - type: "image_url" - base64 编码的图片
 
         Args:
             image_path: 待检测图片的本地路径
@@ -143,89 +144,129 @@ class QwenVLService:
         """
         if self.logger:
             self.logger.info(
-                f"Qwen-VL检测：开始检测图片 {os.path.basename(image_path)}"
+                f"普通模式-Qwen-VL：开始检测图片 {os.path.basename(image_path)}"
             )
 
-        # 加载异常检测提示词模板，失败则使用内置默认模板
-        template = self._load_prompt("qwen_vl_detect")
-        if not template:
-            template = """
-你是一个专业的工业故障检测分析专家。请分析这张图片，判断是否存在以下异常情况：
-{description}
-
-请按照以下格式回答：
-结论：正常/异常
-置信度：0-1之间的小数
-描述：简要描述检测结果
-"""
-
-        # 填充提示词模板
-        full_prompt = template.format(
-            description=description if description else "异常缺陷"
-        )
-
-        # 将图片编码为 base64 格式
         image_b64 = self.encode_image(image_path)
 
-        # 构造 OpenAI 兼容格式的多模态消息
-        messages = [
+        # ===== 第一阶段：获取图片描述 =====
+        if self.logger:
+            self.logger.info("普通模式-Qwen-VL故障检测：第一阶段 - 获取图片描述")
+
+        desc_template = self._load_prompt("qwen_vl_detect")
+
+        desc_messages = [
             {
                 "role": "user",
                 "content": [
-                    {
-                        "type": "text",
-                        "text": full_prompt,
-                    },
+                    {"type": "text", "text": desc_template},
                     {
                         "type": "image_url",
-                        "image_url": {
-                            "url": f"data:image/jpeg;base64,{image_b64}",
-                        },
+                        "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"},
                     },
                 ],
             }
         ]
 
         try:
-            # 发送 HTTP POST 请求到 Qwen-VL 服务
-            response = requests.post(
+            desc_response = requests.post(
                 f"{self.base_url}/chat/completions",
                 json={
                     "model": self.model_name,
-                    "messages": messages,
+                    "messages": desc_messages,
                     "max_tokens": 1024,
-                    "temperature": 0.1,  # 低温度，确保检测结果的一致性
+                    "temperature": 0.3,
                 },
                 timeout=self.timeout,
             )
 
-            if response.status_code == 200:
-                result = response.json()
-                content = result["choices"][0]["message"]["content"]
-                # 解析模型返回的文本结果为结构化数据
-                parsed_result = self._parse_detection_result(content)
+            if desc_response.status_code != 200:
+                if self.logger:
+                    self.logger.error(
+                        f"普通模式-Qwen-VL第一阶段失败: HTTP {desc_response.status_code}"
+                    )
+                return {
+                    "success": False,
+                    "error": f"HTTP {desc_response.status_code}: {desc_response.text}",
+                }
+
+            desc_result = desc_response.json()
+            image_description = desc_result["choices"][0]["message"]["content"]
+
+            if self.logger:
+                self.logger.info(
+                    f"普通模式-Qwen-VL故障检测：图片描述获取成功 ={image_description}"
+                )
+
+            # ===== 第二阶段：提取异常信息 =====
+            if self.logger:
+                self.logger.info("普通模式-Qwen-VL故障检测：第二阶段 - 提取异常信息")
+
+            extract_template = self._load_prompt("qwen_vl_extract")
+
+            extract_prompt = extract_template.replace(
+                "{description}", image_description
+            ).replace("{abnormal_type}", description if description else "异常，故障，缺陷")
+
+            extract_messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": extract_prompt},
+                    ],
+                }
+            ]
+
+            extract_response = requests.post(
+                f"{self.base_url}/chat/completions",
+                json={
+                    "model": self.model_name,
+                    "messages": extract_messages,
+                    "max_tokens": 1024,
+                    "temperature": 0.1,
+                },
+                timeout=self.timeout,
+            )
+
+            if extract_response.status_code == 200:
+                extract_result = extract_response.json()
+                content = extract_result["choices"][0]["message"]["content"]
                 if self.logger:
                     self.logger.info(
-                        f"Qwen-VL检测：{os.path.basename(image_path)} - {'异常' if parsed_result.get('is_abnormal') else '正常'}"
+                        f"普通模式-Qwen-VL故障检测：第二阶段原始响应 ={content}"
+                    )
+                parsed_result = self._parse_detection_result(content)
+
+                if self.logger:
+                    self.logger.info(
+                        f"普通模式-Qwen-VL故障检测，异常信息提取结果 ={parsed_result}"
+                    )
+                    self.logger.info(
+                        f"普通模式-Qwen-VL故障检测判定：{os.path.basename(image_path)} - {'异常' if parsed_result.get('is_abnormal') else '正常'}"
                     )
                 return parsed_result
             else:
                 if self.logger:
-                    self.logger.error(f"Qwen-VL检测失败: HTTP {response.status_code}")
+                    self.logger.error(
+                        f"普通模式-Qwen-VL故障检测：第二阶段失败: HTTP {extract_response.status_code}"
+                    )
                 return {
                     "success": False,
-                    "error": f"HTTP {response.status_code}: {response.text}",
+                    "error": f"HTTP {extract_response.status_code}: {extract_response.text}",
                 }
 
         except Exception as e:
             if self.logger:
-                self.logger.error(f"Qwen-VL检测异常: {str(e)}")
+                self.logger.error(
+                    f"普通模式-Qwen-VL故障检测发生异常: {traceback.format_exc()}"
+                )
             return {"success": False, "error": str(e)}
 
+    # 普通模式-调用qwen-vl获取异常图像的具体文本描述
     def get_abnormal_description(self, image_path: str, bbox_str: str = "") -> str:
-        """获取异常原因描述
+        """获取异常图像的详细描述
 
-        针对已判定为异常的图片，调用 Qwen-VL 生成详细的自然语言描述，
+        针对已判定为异常的图片，调用 Qwen-VL 生成详细的异常原因自然语言描述，
         说明异常的类型和位置。
 
         Args:
@@ -238,19 +279,6 @@ class QwenVLService:
         """
         # 加载描述生成提示词模板，失败则使用内置默认模板
         template = self._load_prompt("qwen_vl_description")
-        if not template:
-            template = """
-你是一个专业的工业故障检测专家。这张图片已被判定为存在异常。
-
-请基于以下信息简要描述异常情况：
-- 检测到的异常区域坐标（假设图像大小为[1000,1000]）：{bboxes}
-
-请用不超过50个汉字描述：
-1. 异常类型（如裂纹、磨损、腐蚀等）
-2. 异常位置
-
-保持描述简洁专业。
-"""
 
         # 填充提示词模板
         full_prompt = template.format(bboxes=bbox_str if bbox_str else "[]")
@@ -284,8 +312,8 @@ class QwenVLService:
                 json={
                     "model": self.model_name,
                     "messages": messages,
-                    "max_tokens": 1024,
-                    "temperature": 0.7,  # 中等温度，平衡创造性和准确性
+                    "max_tokens": 512,
+                    "temperature": 0.5,  # 中等温度，平衡创造性和准确性
                 },
                 timeout=self.timeout,
             )
@@ -299,6 +327,7 @@ class QwenVLService:
         except Exception as e:
             return f"获取描述失败: {str(e)}"
 
+    # 调用qwen-vl生成指定类别的文本内容
     def generate_content(self, content_type: str = "joke") -> str:
         """生成文本内容（笑话/典故/故事等）
 
@@ -315,15 +344,15 @@ class QwenVLService:
             生成的内容文本，如果调用失败则返回错误信息
         """
         # 加载对应类型的提示词模板
-        template = self._load_prompt(f"qwen_vl_{content_type}")
-        if not template:
-            # 使用内置的默认提示词
-            templates = {
-                "joke": "请讲一个简短有趣的笑话，不要太长。",
-                "story": "请讲一个简短的历史典故或有趣的小故事，大约100-200字。",
-                "idiom": "请介绍一个成语典故，包括成语含义、出处和相关故事，大约100-200字。",
-            }
-            template = templates.get(content_type, templates["joke"])
+        # 使用内置的默认提示词
+        templates = {
+            "joke": "给出一个简短有趣的笑话。",
+            "story": "给出一个简短的历史典故或有趣的小故事，大约100-200字。",
+            "idiom": "给出一个成语典故，包括成语含义、出处和相关故事，大约100-200字。",
+            "quote": "给出一个名人名言，包括内容和来源。",
+            "figure": "介绍一个著名的名人，包括其生平、贡献和影响。大约100-200字。",
+        }
+        template = templates.get(content_type, templates["joke"])
 
         # 构造纯文本消息（不需要图片）
         messages = [
@@ -360,6 +389,7 @@ class QwenVLService:
         except Exception as e:
             return f"生成失败: {str(e)}"
 
+    # 普通模式-将用户输入的异常描述转换为 Grounding DINO 要求的格式
     def convert_to_grounding_prompt(self, user_description: str) -> str:
         """将用户输入的异常描述转换为 Grounding DINO 要求的格式
 
@@ -378,25 +408,6 @@ class QwenVLService:
         """
         # 加载格式转换提示词模板
         template = self._load_prompt("qwen_vl_grounding_format")
-        if not template:
-            template = """请将用户描述的异常类型转换为Grounding DINO目标检测模型要求的格式。
-
-Grounding DINO格式要求：
-1. 必须是英文单词或短语，单词之间用空格分隔（不要用下划线）
-2. 多个物体之间用". "（点加空格）分割
-3. 最后以点结束
-4. 只输出转换后的英文格式，不要其他内容
-
-示例：
-输入：裂纹、划痕、腐蚀
-输出：crack. scratch. corrosion.
-
-输入：塑料袋，异物，鸟类尸体
-输出：plastic bag. foreign object. bird body.
-
-输入：{description}
-
-输出："""
 
         # 填充提示词模板
         full_prompt = template.format(description=user_description)
@@ -431,22 +442,19 @@ Grounding DINO格式要求：
                 result = response.json()
                 grounding_prompt = result["choices"][0]["message"]["content"].strip()
 
-                # 后处理：将下划线替换为空格（Grounding DINO 不支持下划线）
-                grounding_prompt = grounding_prompt.replace("_", " ")
-
                 # 后处理：确保以点结尾
                 if not grounding_prompt.endswith("."):
                     grounding_prompt += "."
 
                 if self.logger:
                     self.logger.info(
-                        f"Qwen-VL格式转换：'{user_description}' -> '{grounding_prompt}'"
+                        f"普通模式-调用qwen-vl对用户输入文本进行Grounding DINO检测提示词转换：'{user_description}' -> '{grounding_prompt}'"
                     )
                 return grounding_prompt
             else:
                 if self.logger:
                     self.logger.error(
-                        f"Qwen-VL格式转换失败: HTTP {response.status_code}"
+                        f"普通模式-调用qwen-vl对用户输入文本进行Grounding DINO检测提示词转换失败: HTTP {response.status_code}"
                     )
                 # 调用失败时使用兜底转换方法
                 return self._fallback_convert(user_description)
@@ -454,69 +462,21 @@ Grounding DINO格式要求：
         except Exception as e:
             if self.logger:
                 self.logger.error(f"Qwen-VL格式转换异常: {str(e)}")
-            # 调用异常时使用兜底转换方法
-            return self._fallback_convert(user_description)
+            # 直接返回最通用的故障检测类别
+            return "defect."
 
-    def _fallback_convert(self, user_description: str) -> str:
-        """Qwen-VL 不可用时的兜底转换方法
-
-        使用预定义的中英文映射表进行简单的关键词匹配转换，
-        确保在 Qwen-VL 服务不可用时系统仍能正常工作。
-
-        Args:
-            user_description: 用户输入的描述文本
-
-        Returns:
-            转换后的 Grounding DINO 格式提示词
-        """
-        # 常见工业缺陷的中英文映射表
-        common_mapping = {
-            "裂纹": "crack",
-            "划痕": "scratch",
-            "腐蚀": "corrosion",
-            "生锈": "rust",
-            "松动": "loose",
-            "断裂": "break",
-            "变形": "deformation",
-            "污渍": "stain",
-            "缺口": "chip",
-            "凹陷": "dent",
-            "凸起": "bulge",
-            "磨损": "wear",
-            "气泡": "bubble",
-            "杂质": "impurity",
-            "色差": "color difference",
-            "错位": "misalignment",
-            "缺失": "missing",
-            "脱落": "detachment",
-            "渗漏": "leakage",
-            "烧焦": "burn",
-        }
-
-        result_parts = []
-        desc_lower = user_description.lower()
-
-        # 在用户描述中查找匹配的关键词
-        for cn, en in common_mapping.items():
-            if cn in desc_lower:
-                result_parts.append(en)
-
-        # 如果没有找到任何匹配，使用默认的 "defect"
-        if not result_parts:
-            result_parts = ["defect"]
-
-        # 用 ". " 连接，符合 Grounding DINO 格式要求
-        return ". ".join(result_parts)
-
+    # 将qwen-vl返回的异常检测结果文本解析为结构化的字典数据
     def _parse_detection_result(self, content: str) -> Dict[str, Any]:
         """解析 Qwen-VL 返回的异常检测结果文本
 
-        将模型返回的自然语言文本解析为结构化的字典数据。
-        模型输出格式：
-            结论：正常/异常
-            置信度：0-1之间的小数
-            坐标框：[x1,y1,x2,y2] （可选）
-            描述：异常描述文本
+        将模型返回的JSON格式文本解析为结构化的字典数据。
+        模型输出格式（严格JSON）：
+            {
+                "is_abnormal": true/false,
+                "confidence": 0-1之间的小数,
+                "bboxes": [[x1,y1,x2,y2], ...],
+                "description": "异常描述文本"
+            }
 
         Args:
             content: Qwen-VL 返回的原始文本内容
@@ -532,30 +492,87 @@ Grounding DINO格式要求：
         result = {
             "success": True,
             "is_abnormal": False,
-            "confidence": 0.0,
+            "confidence": 1.0,
             "bboxes": [],
             "description": "",
         }
 
         try:
+            content = content.strip()
+
+            json_match = re.search(r"\{[\s\S]*\}", content)
+            if json_match:
+                content = json_match.group(0)
+
+            parsed = json.loads(content)
+
+            if isinstance(parsed, dict):
+                if "is_abnormal" in parsed:
+                    result["is_abnormal"] = bool(parsed["is_abnormal"])
+                if "confidence" in parsed:
+                    try:
+                        result["confidence"] = float(parsed["confidence"])
+                    except (ValueError, TypeError):
+                        pass
+                if "bboxes" in parsed:
+                    try:
+                        bboxes = parsed["bboxes"]
+                        if isinstance(bboxes, list):
+                            valid_bboxes = []
+                            for bbox in bboxes:
+                                if isinstance(bbox, list) and len(bbox) == 4:
+                                    valid_bboxes.append([float(x) for x in bbox])
+                            result["bboxes"] = valid_bboxes
+                    except (ValueError, TypeError):
+                        pass
+                if "description" in parsed:
+                    result["description"] = str(parsed["description"])
+
+            if not result["description"]:
+                result["description"] = content
+
+        except json.JSONDecodeError:
+            if self.logger:
+                self.logger.warning(
+                    f"普通模式-Qwen-VL故障检测：返回内容不是有效JSON格式，尝试旧格式解析: {content[:200]}"
+                )
+            self._parse_old_format(content, result)
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"普通模式-Qwen-VL故障检测：解析检测结果失败: {e}")
+            result["description"] = content
+
+        return result
+
+    def _parse_old_format(self, content: str, result: Dict[str, Any]) -> None:
+        """旧格式解析（向后兼容）
+
+        将模型返回的自然语言文本解析为结构化的字典数据。
+        模型输出格式：
+            结论：正常/异常
+            置信度：0-1之间的小数
+            坐标框：[x1,y1,x2,y2] （可选）
+            描述：异常描述文本
+
+        Args:
+            content: Qwen-VL 返回的原始文本内容
+            result: 结果字典，用于存储解析结果
+        """
+        try:
             lines = content.split("\n")
             for line in lines:
-                # 解析"结论"行，判断是否异常
                 if "结论" in line:
                     if "异常" in line:
                         result["is_abnormal"] = True
                     elif "正常" in line:
                         result["is_abnormal"] = False
-                # 解析"置信度"行，提取浮点数值
                 elif "置信度" in line:
                     try:
                         result["confidence"] = float(line.split(":")[-1].strip())
                     except ValueError:
                         pass
-                # 解析"坐标框"行，提取边界框坐标
                 elif "坐标框" in line:
                     try:
-                        # 解析坐标框，格式如 [x1,y1,x2,y2]
                         bbox_str = line.split("：", 1)[-1].strip()
                         bbox_str = bbox_str.replace("[", "").replace("]", "")
                         coords = [float(x.strip()) for x in bbox_str.split(",")]
@@ -563,16 +580,10 @@ Grounding DINO格式要求：
                             result["bboxes"] = [coords]
                     except (ValueError, IndexError):
                         pass
-                # 解析"描述"行，提取异常描述
                 elif "描述" in line:
                     result["description"] = line.split("：", 1)[-1].strip()
 
-            # 如果没有提取到描述，使用全部原始内容作为描述
             if not result["description"]:
                 result["description"] = content
-
         except Exception:
-            # 解析异常时，将全部内容作为描述
             result["description"] = content
-
-        return result

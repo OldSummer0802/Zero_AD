@@ -10,32 +10,46 @@ import os
 import json
 from typing import List, Dict, Any
 from service.patchcore_service import PatchcoreService
+from ..base_skill import BaseSkill
 
 
-class PatchcoreDetectionSkill:
-    """Patchcore检测技能"""
+class PatchcoreDetectionSkill(BaseSkill):
+    skill_name = "patchcore_detect"
+    skill_display_name = "Patchcore检测"
+    skill_description = "调用Patchcore进行异常检测，支持Few-shot正样本学习"
+    skill_keywords = ["patchcore", "异常检测", "缺陷检测"]
+    skill_version = "1.0.0"
+    required_tools = []
 
-    def __init__(self, config, logger=None):
-        self.config = config
-        self.logger = logger
+    skill_params = {
+        "type": "object",
+        "required": ["image_paths"],
+        "properties": {
+            "image_paths": {
+                "type": "array",
+                "description": "待检测图像路径列表"
+            },
+            "positive_paths": {
+                "type": "array",
+                "description": "正样本图像路径列表",
+                "default": []
+            }
+        }
+    }
+
+    def __init__(self, config=None, logger=None, tool_executor=None, body=None, **kwargs):
+        super().__init__(config, logger, tool_executor, body, **kwargs)
         self.patchcore_service = None
 
     def _get_service(self):
-        """获取Patchcore服务实例"""
         if self.patchcore_service is None:
             self.patchcore_service = PatchcoreService(config=self.config, logger=self.logger)
         return self.patchcore_service
 
-    def detect(self, image_paths: List[str], positive_paths: List[str] = None) -> Dict[str, Any]:
-        """执行Patchcore检测
+    def run(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        image_paths = params["image_paths"]
+        positive_paths = params.get("positive_paths", [])
 
-        Args:
-            image_paths: 待检测图像路径列表
-            positive_paths: 正样本图像路径列表
-
-        Returns:
-            检测结果
-        """
         try:
             service = self._get_service()
 
@@ -71,8 +85,7 @@ class PatchcoreDetectionSkill:
             }
 
         except Exception as e:
-            if self.logger:
-                self.logger.error(f"Patchcore检测失败: {e}")
+            self._log(f"Patchcore检测失败: {e}", level="error")
             return {
                 'success': False,
                 'error': str(e),

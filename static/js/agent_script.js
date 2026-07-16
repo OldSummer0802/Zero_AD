@@ -165,12 +165,68 @@ function selectFile(type) {
 let positiveFiles = [];
 let detectFiles = [];
 
+const MAX_POSITIVE_IMAGES = 10;
+const MAX_DETECT_IMAGES = 10;
+const MAX_VIDEOS = 1;
+
 function handleFileSelect(type, fileList) {
     const files = Array.from(fileList);
+    
     if (type === 'positive') {
-        positiveFiles = files;
+        const images = files.filter(f => f.type.startsWith('image/'));
+        const videos = files.filter(f => f.type.startsWith('video/'));
+        
+        if (videos.length > 0) {
+            alert('正样本只允许上传图片，不允许上传视频');
+            positiveFiles = [];
+            document.getElementById('positiveFile').value = '';
+            updateUploadHint();
+            document.getElementById('uploadMenu').classList.remove('show');
+            return;
+        }
+        
+        if (images.length > MAX_POSITIVE_IMAGES) {
+            alert(`正样本图片最多上传${MAX_POSITIVE_IMAGES}张，您选择了${images.length}张，请重新选择`);
+            positiveFiles = [];
+            document.getElementById('positiveFile').value = '';
+            updateUploadHint();
+            document.getElementById('uploadMenu').classList.remove('show');
+            return;
+        }
+        
+        positiveFiles = [...images];
     } else {
-        detectFiles = files;
+        const images = files.filter(f => f.type.startsWith('image/'));
+        const videos = files.filter(f => f.type.startsWith('video/'));
+        
+        if (images.length > 0 && videos.length > 0) {
+            alert('待检测样本不能同时上传图片和视频，请重新选择');
+            detectFiles = [];
+            document.getElementById('detectFile').value = '';
+            updateUploadHint();
+            document.getElementById('uploadMenu').classList.remove('show');
+            return;
+        }
+        
+        if (images.length > MAX_DETECT_IMAGES) {
+            alert(`待检测样本图片最多上传${MAX_DETECT_IMAGES}张，您选择了${images.length}张，请重新选择`);
+            detectFiles = [];
+            document.getElementById('detectFile').value = '';
+            updateUploadHint();
+            document.getElementById('uploadMenu').classList.remove('show');
+            return;
+        }
+        
+        if (videos.length > MAX_VIDEOS) {
+            alert(`待检测样本视频最多上传${MAX_VIDEOS}个，您选择了${videos.length}个，请重新选择`);
+            detectFiles = [];
+            document.getElementById('detectFile').value = '';
+            updateUploadHint();
+            document.getElementById('uploadMenu').classList.remove('show');
+            return;
+        }
+        
+        detectFiles = [...images, ...videos];
     }
     updateUploadHint();
     document.getElementById('uploadMenu').classList.remove('show');
@@ -205,18 +261,34 @@ function updateUploadHint() {
         
         positiveFiles.forEach((file, index) => {
             const url = URL.createObjectURL(file);
-            previewHtml += `<div class="upload-preview-item" title="正样本: ${file.name}">
-                <img src="${url}" alt="${file.name}" />
-                <button class="upload-remove-btn" onclick="removeUploadFile('positive', ${index})" title="删除">✕</button>
-            </div>`;
+            const fileType = file.type.split('/')[0];
+            if (fileType === 'video') {
+                previewHtml += `<div class="upload-preview-item" title="正样本: ${file.name}">
+                    <video src="${url}" controls preload="metadata" class="upload-preview-video" />
+                    <button class="upload-remove-btn" onclick="removeUploadFile('positive', ${index})" title="删除">✕</button>
+                </div>`;
+            } else {
+                previewHtml += `<div class="upload-preview-item" title="正样本: ${file.name}">
+                    <img src="${url}" alt="${file.name}" class="clickable-image" onclick="openLightbox('${url}')" />
+                    <button class="upload-remove-btn" onclick="removeUploadFile('positive', ${index})" title="删除">✕</button>
+                </div>`;
+            }
         });
         
         detectFiles.forEach((file, index) => {
             const url = URL.createObjectURL(file);
-            previewHtml += `<div class="upload-preview-item" title="待检测: ${file.name}">
-                <img src="${url}" alt="${file.name}" />
-                <button class="upload-remove-btn" onclick="removeUploadFile('detect', ${index})" title="删除">✕</button>
-            </div>`;
+            const fileType = file.type.split('/')[0];
+            if (fileType === 'video') {
+                previewHtml += `<div class="upload-preview-item" title="待检测: ${file.name}">
+                    <video src="${url}" controls preload="metadata" class="upload-preview-video" />
+                    <button class="upload-remove-btn" onclick="removeUploadFile('detect', ${index})" title="删除">✕</button>
+                </div>`;
+            } else {
+                previewHtml += `<div class="upload-preview-item" title="待检测: ${file.name}">
+                    <img src="${url}" alt="${file.name}" class="clickable-image" onclick="openLightbox('${url}')" />
+                    <button class="upload-remove-btn" onclick="removeUploadFile('detect', ${index})" title="删除">✕</button>
+                </div>`;
+            }
         });
         
         previewContent.innerHTML = previewHtml;
@@ -482,18 +554,34 @@ async function handleStreamResponse(formData) {
         
         detectFiles.forEach((file, index) => {
             const url = URL.createObjectURL(file);
-            uploadedImagesHtml += `<div class="uploaded-image-item" style="display: inline-block; margin-right: 10px; margin-bottom: 10px;">
-                <img src="${url}" alt="${file.name}" style="max-width: 200px; max-height: 150px; border: 1px solid #ddd; border-radius: 4px;" />
-                <div style="text-align: center; font-size: 12px; color: #666; margin-top: 4px;">待检测 #${index + 1}</div>
-            </div>`;
+            const fileType = file.type.split('/')[0];
+            if (fileType === 'video') {
+                uploadedImagesHtml += `<div class="uploaded-image-item" style="display: inline-block; margin-right: 10px; margin-bottom: 10px;">
+                    <video src="${url}" controls style="max-width: 200px; max-height: 150px; border: 1px solid #ddd; border-radius: 4px;" />
+                    <div style="text-align: center; font-size: 12px; color: #666; margin-top: 4px;">待检测 #${index + 1}</div>
+                </div>`;
+            } else {
+                uploadedImagesHtml += `<div class="uploaded-image-item" style="display: inline-block; margin-right: 10px; margin-bottom: 10px;">
+                    <img src="${url}" alt="${file.name}" class="clickable-image" onclick="openLightbox('${url}')" style="max-width: 200px; max-height: 150px; border: 1px solid #ddd; border-radius: 4px;" />
+                    <div style="text-align: center; font-size: 12px; color: #666; margin-top: 4px;">待检测 #${index + 1}</div>
+                </div>`;
+            }
         });
         
         positiveFiles.forEach((file, index) => {
             const url = URL.createObjectURL(file);
-            uploadedImagesHtml += `<div class="uploaded-image-item" style="display: inline-block; margin-right: 10px; margin-bottom: 10px;">
-                <img src="${url}" alt="${file.name}" style="max-width: 200px; max-height: 150px; border: 1px solid #ddd; border-radius: 4px;" />
-                <div style="text-align: center; font-size: 12px; color: #666; margin-top: 4px;">正样本 #${index + 1}</div>
-            </div>`;
+            const fileType = file.type.split('/')[0];
+            if (fileType === 'video') {
+                uploadedImagesHtml += `<div class="uploaded-image-item" style="display: inline-block; margin-right: 10px; margin-bottom: 10px;">
+                    <video src="${url}" controls style="max-width: 200px; max-height: 150px; border: 1px solid #ddd; border-radius: 4px;" />
+                    <div style="text-align: center; font-size: 12px; color: #666; margin-top: 4px;">正样本 #${index + 1}</div>
+                </div>`;
+            } else {
+                uploadedImagesHtml += `<div class="uploaded-image-item" style="display: inline-block; margin-right: 10px; margin-bottom: 10px;">
+                    <img src="${url}" alt="${file.name}" class="clickable-image" onclick="openLightbox('${url}')" style="max-width: 200px; max-height: 150px; border: 1px solid #ddd; border-radius: 4px;" />
+                    <div style="text-align: center; font-size: 12px; color: #666; margin-top: 4px;">正样本 #${index + 1}</div>
+                </div>`;
+            }
         });
         
         uploadedImagesHtml += '</div>';
@@ -525,6 +613,7 @@ async function handleStreamResponse(formData) {
     let thinkingText = '';
     const decoder = new TextDecoder('utf-8');
     let consumedTokens = 0;
+    let hasToolCall = false;
 
     try {
         const res = await fetch('/api/chat', {
@@ -548,12 +637,12 @@ async function handleStreamResponse(formData) {
             buffer += decoder.decode(value, { stream: true });
 
             while (buffer.length > 0) {
-                const statusMatch = buffer.match(/^\[STATUS\](.*?)\[\/STATUS\]/);
-                const thinkingMatch = buffer.match(/^\[THINKING\](.*?)\[\/THINKING\]/);
-                const toolCallMatch = buffer.match(/^\[TOOL_CALL\](.*?)\[\/TOOL_CALL\]/);
-                const observationMatch = buffer.match(/^\[OBSERVATION\](.*?)\[\/OBSERVATION\]/);
-                const errorMatch = buffer.match(/^\[ERROR\](.*?)\[\/ERROR\]/);
-                const metadataMatch = buffer.match(/^\[ZERO_METADATA\](.*?)\[\/ZERO_METADATA\]/);
+                const statusMatch = buffer.match(/^\[STATUS\]([\s\S]*?)\[\/STATUS\]/);
+                const thinkingMatch = buffer.match(/^\[THINKING\]([\s\S]*?)\[\/THINKING\]/);
+                const toolCallMatch = buffer.match(/^\[TOOL_CALL\]([\s\S]*?)\[\/TOOL_CALL\]/);
+                const observationMatch = buffer.match(/^\[OBSERVATION\]([\s\S]*?)\[\/OBSERVATION\]/);
+                const errorMatch = buffer.match(/^\[ERROR\]([\s\S]*?)\[\/ERROR\]/);
+                const metadataMatch = buffer.match(/^\[ZERO_METADATA\]([\s\S]*?)\[\/ZERO_METADATA\]/);
                 const midMetadataIndex = buffer.indexOf('[ZERO_METADATA]');
                 
                 if (statusMatch) {
@@ -567,6 +656,15 @@ async function handleStreamResponse(formData) {
                     thinkingContent.innerHTML = thinkingText;
                     buffer = buffer.substring(thinkingMatch[0].length);
                 } else if (toolCallMatch) {
+                    if (!hasToolCall && fullText.trim()) {
+                        let cleanText = fullText.replace(/<tool_call>[\s\S]*?<\/tool_call>/g, '').trim();
+                        if (cleanText) {
+                            thinkingText += `<div class="thinking-item">${renderMarkdown(cleanText)}</div>`;
+                        }
+                        fullText = '';
+                        responseContent.innerHTML = '<span class="typing-cursor"></span>';
+                    }
+                    hasToolCall = true;
                     try {
                         const toolCalls = JSON.parse(toolCallMatch[1]);
                         const toolHtml = toolCalls.map(tc => 
@@ -612,11 +710,22 @@ async function handleStreamResponse(formData) {
                                     </div>
                                 </div>`;
                             });
+                        } else if (observationData.success && observationData.image_base64) {
+                            observationHtml += `<div class="crop-result" style="margin-bottom: 15px; padding: 10px; border: 1px solid #eee; border-radius: 6px;">
+                                <div style="margin-bottom: 10px;">
+                                    <img src="data:image/jpeg;base64,${observationData.image_base64}" alt="裁剪放大结果" style="max-width: 400px; max-height: 300px; border: 1px solid #ddd; border-radius: 4px;" />
+                                </div>
+                                <div style="font-size: 14px; color: #666;">
+                                    ${observationData.cropped_size ? `<div>裁剪区域: ${observationData.cropped_size.width} × ${observationData.cropped_size.height}</div>` : ''}
+                                    ${observationData.zoomed_size ? `<div>放大后: ${observationData.zoomed_size.width} × ${observationData.zoomed_size.height}</div>` : ''}
+                                    ${observationData.zoom_factor ? `<div>放大倍数: ${observationData.zoom_factor}x</div>` : ''}
+                                </div>
+                            </div>`;
                         } else {
-                            observationHtml += `<pre style="white-space: pre-wrap;">${JSON.stringify(observationData, null, 2)}</pre>`;
+                            observationHtml += `<pre style="white-space: pre-wrap; max-height: 300px; overflow-y: auto;">${JSON.stringify(observationData, null, 2)}</pre>`;
                         }
                     } catch (e) {
-                        observationHtml += `<pre style="white-space: pre-wrap;">${observationMatch[1]}</pre>`;
+                        observationHtml += `<pre style="white-space: pre-wrap; max-height: 300px; overflow-y: auto;">${observationMatch[1]}</pre>`;
                     }
                     observationHtml += `</div>`;
                     thinkingText += observationHtml;
@@ -637,7 +746,11 @@ async function handleStreamResponse(formData) {
                     } catch (e) { }
                     buffer = buffer.substring(metadataMatch[0].length);
                 } else {
-                    if (midMetadataIndex > 0) {
+                    const tagIndex = buffer.search(/\[(TOOL_CALL|OBSERVATION|STATUS|THINKING|ERROR|ZERO_METADATA)\]/);
+                    if (tagIndex > 0) {
+                        fullText += buffer.substring(0, tagIndex);
+                        buffer = buffer.substring(tagIndex);
+                    } else if (midMetadataIndex > 0) {
                         fullText += buffer.substring(0, midMetadataIndex);
                         buffer = buffer.substring(midMetadataIndex);
                     } else {
@@ -1231,13 +1344,18 @@ async function showMemory() {
         const data = await res.json();
 
         if (data.success && data.data) {
-            renderMemoryList('shortTermMemory', data.data.short_term || []);
-            renderMemoryList('longTermMemory', data.data.long_term || []);
+            renderShortTermMemory('shortTermMemory', data.data.short_term || []);
+            const longTerm = data.data.long_term || [];
+            const structured = longTerm.filter(m => m.type === 'structured');
+            const unstructured = longTerm.filter(m => m.type === 'unstructured');
+            renderStructuredMemory('longTermStructured', structured);
+            renderUnstructuredMemory('longTermUnstructured', unstructured);
         }
     } catch (e) {
         console.error('加载记忆失败:', e);
         document.getElementById('shortTermMemory').textContent = '加载失败';
-        document.getElementById('longTermMemory').textContent = '加载失败';
+        document.getElementById('longTermStructured').textContent = '加载失败';
+        document.getElementById('longTermUnstructured').textContent = '加载失败';
     }
 }
 
@@ -1248,17 +1366,33 @@ function closeMemory() {
 function switchMemoryTab(type) {
     document.querySelectorAll('.memory-tab').forEach(tab => tab.classList.remove('active'));
     document.querySelectorAll('.memory-list').forEach(list => list.style.display = 'none');
+    document.getElementById('longTermSubtabs').style.display = 'none';
 
     if (type === 'short') {
         document.querySelectorAll('.memory-tab')[0].classList.add('active');
         document.getElementById('shortTermMemory').style.display = 'flex';
     } else {
         document.querySelectorAll('.memory-tab')[1].classList.add('active');
-        document.getElementById('longTermMemory').style.display = 'flex';
+        document.getElementById('longTermSubtabs').style.display = 'flex';
+        document.getElementById('longTermStructured').style.display = 'flex';
     }
 }
 
-function renderMemoryList(containerId, memories) {
+function switchLongTermTab(type) {
+    document.querySelectorAll('.memory-subtab').forEach(tab => tab.classList.remove('active'));
+    document.getElementById('longTermStructured').style.display = 'none';
+    document.getElementById('longTermUnstructured').style.display = 'none';
+
+    if (type === 'structured') {
+        document.querySelectorAll('.memory-subtab')[0].classList.add('active');
+        document.getElementById('longTermStructured').style.display = 'flex';
+    } else {
+        document.querySelectorAll('.memory-subtab')[1].classList.add('active');
+        document.getElementById('longTermUnstructured').style.display = 'flex';
+    }
+}
+
+function renderShortTermMemory(containerId, memories) {
     const container = document.getElementById(containerId);
 
     if (!memories || memories.length === 0) {
@@ -1295,13 +1429,64 @@ function renderMemoryList(containerId, memories) {
             filesHtml += '</div>';
         }
 
+        const isSummary = mem.compressed ? '<span style="color: #667eea; font-size: 12px; margin-right: 8px;">[过往记忆总结]</span>' : '';
+
         html += `
             <div class="memory-item">
-                <div class="memory-user">用户: ${mem.user_message || mem.content || '-'}</div>
+                ${isSummary}
+                <div class="memory-user">用户: ${mem.user_message || '-'}</div>
                 ${filesHtml}
                 <div class="memory-response">回复: ${mem.ai_response || '-'}</div>
                 <div class="memory-meta">
-                    ${mem.timestamp ? '时间: ' + mem.timestamp : ''}
+                    ${mem.timestamp ? '时间: ' + mem.timestamp.split('T')[0] + ' ' + mem.timestamp.split('T')[1].substring(0, 8) : ''}
+                    ${mem.compressed ? ' | 已压缩' : ''}
+                </div>
+            </div>
+        `;
+    });
+    container.innerHTML = html;
+}
+
+function renderStructuredMemory(containerId, memories) {
+    const container = document.getElementById(containerId);
+
+    if (!memories || memories.length === 0) {
+        container.innerHTML = '<div style="color: var(--text-muted); text-align: center; padding: 20px;">暂无结构化记忆</div>';
+        return;
+    }
+
+    let html = '';
+    memories.forEach(mem => {
+        html += `
+            <div class="memory-item">
+                <div style="font-weight: bold; color: var(--primary-color);">${mem.key || '未知'}</div>
+                <div class="memory-response" style="margin-top: 4px;">${mem.content || '-'}</div>
+                <div class="memory-meta">
+                    ${mem.timestamp ? '时间: ' + mem.timestamp.split('T')[0] + ' ' + mem.timestamp.split('T')[1].substring(0, 8) : ''}
+                    ${mem.priority ? ' | 优先级: ' + mem.priority : ''}
+                    ${mem.tags ? ' | 标签: ' + mem.tags.join(', ') : ''}
+                </div>
+            </div>
+        `;
+    });
+    container.innerHTML = html;
+}
+
+function renderUnstructuredMemory(containerId, memories) {
+    const container = document.getElementById(containerId);
+
+    if (!memories || memories.length === 0) {
+        container.innerHTML = '<div style="color: var(--text-muted); text-align: center; padding: 20px;">暂无非结构化记忆</div>';
+        return;
+    }
+
+    let html = '';
+    memories.forEach(mem => {
+        html += `
+            <div class="memory-item">
+                <div class="memory-response">${mem.content || '-'}</div>
+                <div class="memory-meta">
+                    ${mem.timestamp ? '时间: ' + mem.timestamp.split('T')[0] + ' ' + mem.timestamp.split('T')[1].substring(0, 8) : ''}
                     ${mem.priority ? ' | 优先级: ' + mem.priority : ''}
                     ${mem.tags ? ' | 标签: ' + mem.tags.join(', ') : ''}
                 </div>
@@ -1565,6 +1750,21 @@ function resetVoiceUI() {
     const btn = document.getElementById('voiceBtn');
     btn.classList.remove('recording');
     updateVoiceUI('idle');
+}
+
+function openLightbox(src) {
+    const lightbox = document.getElementById('imageLightbox');
+    const img = document.getElementById('lightboxImage');
+    img.src = src;
+    lightbox.classList.add('show');
+}
+
+function closeLightbox(event) {
+    const lightbox = document.getElementById('imageLightbox');
+    lightbox.classList.remove('show');
+    if (event) {
+        event.stopPropagation();
+    }
 }
 
 document.addEventListener('DOMContentLoaded', function () {

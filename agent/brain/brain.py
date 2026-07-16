@@ -5,23 +5,25 @@ Zero智能体大脑
 """
 
 from typing import List, Dict, Any
-from .reasoning_engine import ReasoningEngine
+from .react_reasoning_engine import ReactReasoningEngine
 from ..utils.qwen_vl_manager import QwenVLManager
 
 
 class ZeroBrain:
     """Zero智能体大脑"""
 
-    def __init__(self, config, logger=None):
+    def __init__(self, config, logger=None, body=None):
         # 初始化配置
         self.config = config
         self.logger = logger
+        # 智能体身体引用
+        self._body = body
         # 初始化Qwen-VL服务管理器
         self.qwen_manager = QwenVLManager(config, logger)
         # 确保Qwen-VL服务就绪
         self._ensure_service_ready()
-        # 初始化推理引擎
-        self.reasoning_engine = ReasoningEngine(config, logger)
+        # 初始化React推理引擎
+        self.reasoning_engine = ReactReasoningEngine(config, logger, body)
 
     # 确保Qwen-VL服务就绪
     def _ensure_service_ready(self):
@@ -45,7 +47,8 @@ class ZeroBrain:
     def think(
         self,
         user_message: str,
-        user_files: List[str] = None,
+        positive_files: List[str] = None,
+        detect_files: List[str] = None,
         session_id: str = None,
         history: List[Dict] = None,
     ) -> Dict[str, Any]:
@@ -53,7 +56,8 @@ class ZeroBrain:
 
         Args:
             user_message: 用户消息
-            user_files: 用户上传的文件列表
+            positive_files: 用户上传的正样本文件列表
+            detect_files: 用户上传的待检测文件列表
             session_id: 会话ID
             history: 历史对话记录
 
@@ -61,14 +65,15 @@ class ZeroBrain:
             思考结果
         """
         return self.reasoning_engine.reason(
-            user_message, user_files, session_id, history
+            user_message, positive_files, detect_files, session_id, history
         )
 
     # 思考并生成响应（流式）
     def think_stream(
         self,
         user_message: str,
-        user_files: List[str] = None,
+        positive_files: List[str] = None,
+        detect_files: List[str] = None,
         session_id: str = None,
         history: List[Dict] = None,
     ):
@@ -76,7 +81,8 @@ class ZeroBrain:
 
         Args:
             user_message: 用户消息
-            user_files: 用户上传的文件列表
+            positive_files: 用户上传的正样本文件列表
+            detect_files: 用户上传的待检测文件列表
             session_id: 会话ID
             history: 历史对话记录
 
@@ -84,7 +90,7 @@ class ZeroBrain:
             流式输出的内容
         """
         return self.reasoning_engine.reason_stream(
-            user_message, user_files, session_id, history
+            user_message, positive_files, detect_files, session_id, history
         )
 
     # 执行工具调用

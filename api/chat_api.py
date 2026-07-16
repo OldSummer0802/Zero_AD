@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-智能体对话接口业务逻辑模块
-
-本模块实现了智能体对话API功能，使用Zero智能体处理用户消息。
+智能体模式：对话接口业务逻辑模块
+本模块实现了智能体对话相关功能，使用Zero智能体处理用户消息。
 
 主要功能：
-    - 接收用户的对话文本和上传的图片文件
-    - 使用Zero智能体进行意图识别和推理
-    - 支持流式输出（打字机效果）
-    - 返回Token使用情况和记忆状态
+    - 接收用户的对话文本和上传的文件
+    - 使用Zero智能体进行处理
+    - 流式输出（打字机效果）后端Zero智能体的回复
+    - 获取Token使用情况和记忆状态
     - 支持手动压缩短期记忆
 """
 
@@ -18,15 +17,16 @@ import time
 import traceback
 import json
 import requests
+import base64
 from typing import List
 from flask import request, jsonify, Response, stream_with_context
 from datetime import datetime
-
 from core import ValidationException, error_response, success_response
 from utils import FileHelper, CommonHelper, LoggerHelper
 from agent.body import ZeroBody
 
 
+# 智能体模式：对话接口业务逻辑模块
 class ChatAPI:
     """智能体对话API类
 
@@ -49,9 +49,11 @@ class ChatAPI:
         """
         self.config = config
         self.logger = logger
+        # 初始化Zero智能体
         self.body = ZeroBody(config, logger)
         self.sessions = {}
 
+    # 对话主接口
     def chat(self):
         """智能体对话主接口
 
@@ -73,38 +75,61 @@ class ChatAPI:
             flask.Response: 流式文本响应或JSON响应
         """
         try:
+            self.logger.info("===== 智能体模式：开始处理用户对话请求 =====")
+
+            # 获取用户输入的对话文本和时间戳
             user_text = request.form.get("text", "").strip()
             timestamp = request.form.get("timestamp", CommonHelper.generate_timestamp())
+            # 获取是否使用流式输出(默认使用流式输出)
             use_stream = request.form.get("stream", "true").lower() == "true"
+            # 获取会话ID 默认创建新会话
             session_id = request.form.get("session_id", "")
+            self.logger.info(f"智能体模式：请求时间戳: {timestamp}")
+            self.logger.info(f"智能体模式：使用流式输出: {use_stream}")
+            self.logger.info(f"智能体模式：会话ID: {session_id}")
+            self.logger.info(f"智能体模式：用户输入文本: '{user_text}'")
+            if not session_id:
+                self.logger.error("智能体模式：会话ID为空，拒绝请求")
+                return error_response("智能体模式：会话ID不能为空")
 
+            # 获取用户上传的正样本文件和待检测样本文件
             positive_files = []
             detect_files = []
-
             positive_uploads = request.files.getlist("positiveSampleFile")
             detect_uploads = request.files.getlist("detectSampleFile")
-
             self.logger.info(
-                f"收到上传文件: positiveSampleFile={len(positive_uploads)}, detectSampleFile={len(detect_uploads)}"
+                f"智能体模式：收到上传文件: 正样本={len(positive_uploads)}, 待检测={len(detect_uploads)}"
             )
-
             if positive_uploads:
                 self.logger.info(
-                    f"正样本文件列表: {[f.filename for f in positive_uploads]}"
+                    f"智能体模式：正样本文件列表: {[f.filename for f in positive_uploads]}"
                 )
+                for f in positive_uploads:
+                    self.logger.info(
+                        f"智能体模式：- {f.filename}, MIME={f.content_type}, 大小={len(f.read())} bytes"
+                    )
+                    f.seek(0)
             if detect_uploads:
                 self.logger.info(
-                    f"待检测文件列表: {[f.filename for f in detect_uploads]}"
+                    f"智能体模式：待检测文件列表: {[f.filename for f in detect_uploads]}"
                 )
+                for f in detect_uploads:
+                    self.logger.info(
+                        f"智能体模式：- {f.filename}, MIME={f.content_type}, 大小={len(f.read())} bytes"
+                    )
+                    f.seek(0)
 
+            # 保存上传的文件到指定目录
             if positive_uploads or detect_uploads:
+                self.logger.info(
+                    "智能体模式：开始保存上传的正样本文件和待检测样本文件..."
+                )
                 chat_dir = os.path.join(self.config.UPLOADS_DIR, "agent", timestamp)
                 normal_dir = os.path.join(chat_dir, "normal")
                 detect_dir = os.path.join(chat_dir, "aim_detect")
-
                 FileHelper.ensure_dir(normal_dir)
                 FileHelper.ensure_dir(detect_dir)
-
+                self.logger.info(f"文件保存目录: {chat_dir}")
                 positive_files = FileHelper.save_uploaded_files(
                     positive_uploads, normal_dir
                 )
@@ -112,43 +137,53 @@ class ChatAPI:
                     detect_uploads, detect_dir
                 )
 
-                self.logger.info(f"保存正样本文件: {positive_files}")
-                self.logger.info(f"保存待检测文件: {detect_files}")
-
-            if not session_id:
-                return error_response("会话ID不能为空")
-
+            # 汇总所有文件
             all_files = positive_files + detect_files
-
             self.logger.info(
-                f"智能体对话 {session_id}，用户文本: '{user_text[:50]}...'，上传文件{len(all_files)}个"
+                f"智能体模式：文件保存结束，可用文件总数: {len(all_files)}"
             )
-
+            self.logger.info(
+                f"智能体模式：正样本文件数: {len(positive_files)}, 待检测文件数: {len(detect_files)}"
+            )
             if all_files:
-                self.logger.info(f"所有文件列表: {all_files}")
+                self.logger.info("智能体模式：所有文件列表:")
                 for f in all_files:
                     if os.path.exists(f):
                         file_size = os.path.getsize(f)
-                        self.logger.info(f"文件存在: {f}, 大小: {file_size} bytes")
+                        self.logger.info(
+                            f"智能体模式：- 文件存在: {f}, 大小: {file_size} bytes"
+                        )
                     else:
-                        self.logger.error(f"文件不存在: {f}")
+                        self.logger.error(f"智能体模式：- 文件不存在: {f}")
 
+            # 流式响应处理用户输入
             if use_stream:
+                self.logger.info("智能体模式：使用流式响应模式")
                 return Response(
-                    self._stream_generator_real(session_id, user_text, all_files),
+                    self._stream_generator(
+                        session_id, user_text, positive_files, detect_files
+                    ),
                     mimetype="text/plain",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
 
-            result = self.body.process_message(session_id, user_text, all_files)
-
+            # 同步响应处理用户输入
+            self.logger.info("智能体模式：使用同步响应模式")
+            result = self.body.process_message(
+                session_id, user_text, positive_files, detect_files
+            )
             if not result.get("success"):
-                return error_response(result.get("error", "处理失败"))
-
+                self.logger.error(
+                    f"智能体模式：同步响应模式处理失败: {result.get('error', '未知错误')}"
+                )
+                return error_response(result.get("error", "同步响应模式处理失败"))
             action = result.get("action", "")
             reply = result.get("response", "")
             token_usage = result.get("token_usage", {})
             should_compress = result.get("should_compress", False)
+            self.logger.info(
+                f"智能体处理成功: action={action}, response_length={len(reply)}"
+            )
 
             return jsonify(
                 success_response(
@@ -165,55 +200,13 @@ class ChatAPI:
             )
 
         except Exception as e:
-            self.logger.error(f"智能体接口异常: {traceback.format_exc()}")
-            return error_response("对话失败", str(e))
+            self.logger.error(f"智能体对话接口异常: {traceback.format_exc()}")
+            return error_response("智能体对话失败", str(e))
 
-    def _stream_generator(
-        self, full_text: str, token_usage: dict, should_compress: bool
-    ):
-        """流式输出生成器（旧版本，已弃用）"""
-        for char in full_text:
-            yield char
-            time.sleep(0.01)
-
-        metadata = json.dumps(
-            {"token_usage": token_usage, "should_compress": should_compress},
-            ensure_ascii=False,
-        )
-        yield f"\n\n[ZERO_METADATA]{metadata}[/ZERO_METADATA]"
-
-    def _stream_generator_real(
-        self, session_id: str, user_text: str, user_files: List[str]
-    ):
-        """真正的流式输出生成器
-
-        Args:
-            session_id: 会话ID
-            user_text: 用户文本
-            user_files: 用户上传的文件
-
-        Yields:
-            str: 流式输出的内容，包含状态标记和文本内容
-        """
-        try:
-            for chunk in self.body.process_message_stream(
-                session_id, user_text, user_files
-            ):
-                yield chunk
-
-            token_usage = self.body.get_token_usage()
-            should_compress = self.body.memory_manager.should_compress()
-
-            metadata = json.dumps(
-                {"token_usage": token_usage, "should_compress": should_compress},
-                ensure_ascii=False,
-            )
-            yield f"\n\n[ZERO_METADATA]{metadata}[/ZERO_METADATA]"
-
-        except Exception as e:
-            self.logger.error(f"流式输出异常: {e}")
-            yield f"[ERROR]{str(e)}[/ERROR]"
-
+    ###################################################################
+    # 工具函数
+    ###################################################################
+    # 获取Token使用情况
     def get_token_usage(self):
         """获取当前Token使用情况"""
         try:
@@ -223,16 +216,27 @@ class ChatAPI:
             self.logger.error(f"获取Token使用情况失败: {e}")
             return error_response("获取失败", str(e))
 
+    # 手动压缩短期记忆
     def compress_memory(self):
         """手动压缩短期记忆"""
         try:
             session_id = request.get_json().get("session_id", "")
-            result = self.body.compress_memory()
+            self.logger.info(f"===== 手动压缩短期记忆请求 =====")
+            self.logger.info(f"会话ID: {session_id}")
+
+            result = self.body.compress_memory(force=True)
+
+            self.logger.info(f"压缩记忆结果: {result}")
+
+            token_usage = self.body.get_token_usage()
+            result["token_usage"] = token_usage
+
             return jsonify(success_response(data=result))
         except Exception as e:
-            self.logger.error(f"压缩记忆失败: {e}")
+            self.logger.error(f"压缩记忆失败: {e}", exc_info=True)
             return error_response("压缩失败", str(e))
 
+    # 记录用户 点赞/踩 的反馈
     def feedback(self):
         """用户反馈API"""
         try:
@@ -253,27 +257,7 @@ class ChatAPI:
             self.logger.error(f"记录反馈失败: {e}")
             return error_response("记录失败", str(e))
 
-    def get_session_info(self, session_id: str):
-        """获取会话信息"""
-        try:
-            if session_id in self.sessions:
-                return jsonify(success_response(data=self.sessions[session_id]))
-            return error_response("会话不存在")
-        except Exception as e:
-            self.logger.error(f"获取会话信息失败: {e}")
-            return error_response("获取失败", str(e))
-
-    def end_session(self, session_id: str):
-        """结束会话"""
-        try:
-            self.body.end_session(session_id)
-            if session_id in self.sessions:
-                del self.sessions[session_id]
-            return jsonify(success_response(message="会话已结束"))
-        except Exception as e:
-            self.logger.error(f"结束会话失败: {e}")
-            return error_response("结束失败", str(e))
-
+    # 获取模型信息 - 返回最大上下文窗口大小
     def get_model_info(self):
         """获取模型信息 - 返回最大上下文窗口大小"""
         try:
@@ -289,112 +273,7 @@ class ChatAPI:
                 )
             )
 
-    def get_conversations(self):
-        """获取会话列表（支持搜索）"""
-        try:
-            keyword = request.args.get("keyword", "")
-            conversations = self.body.get_conversations(keyword=keyword)
-            return jsonify(success_response(data=conversations))
-        except Exception as e:
-            self.logger.error(f"获取会话列表失败: {e}")
-            return error_response("获取失败", str(e))
-
-    def create_conversation(self):
-        """创建新对话"""
-        try:
-            data = request.get_json(silent=True)
-            title = data.get("title") if isinstance(data, dict) else None
-            result = self.body.create_conversation(title)
-            if result.get("success"):
-                return jsonify(success_response(data=result))
-            return error_response(result.get("error", "创建失败"))
-        except Exception as e:
-            self.logger.error(f"创建对话失败: {e}")
-            return error_response("创建失败", str(e))
-
-    def get_conversation_history(self, session_id: str):
-        """获取会话历史记录（支持分页）"""
-        try:
-            limit = int(request.args.get("limit", 3))
-            offset = int(request.args.get("offset", 0))
-            history = self.body.get_conversation_history(session_id, limit, offset)
-            if history:
-                return jsonify(success_response(data=history))
-            return error_response("会话不存在")
-        except Exception as e:
-            self.logger.error(f"获取会话历史失败: {e}")
-            return error_response("获取失败", str(e))
-
-    def get_full_conversation_history(self, session_id: str):
-        """获取完整会话历史"""
-        try:
-            history = self.body.get_full_conversation_history(session_id)
-            if history:
-                return jsonify(success_response(data=history))
-            return error_response("会话不存在")
-        except Exception as e:
-            self.logger.error(f"获取完整会话历史失败: {e}")
-            return error_response("获取失败", str(e))
-
-    def update_conversation_title(self):
-        """更新会话标题"""
-        try:
-            data = request.get_json()
-            session_id = data.get("session_id", "")
-            title = data.get("title", "")
-
-            result = self.body.update_conversation_title(session_id, title)
-            if result.get("success"):
-                return jsonify(success_response(data=result))
-            return jsonify(error_response(result.get("error", "更新失败")))
-        except Exception as e:
-            self.logger.error(f"更新会话标题失败: {e}")
-            return error_response("更新失败", str(e))
-
-    def delete_conversation(self, session_id: str):
-        """删除对话（移动到trash）"""
-        try:
-            result = self.body.delete_conversation(session_id)
-            if result.get("success"):
-                return jsonify(success_response(message=result.get("message")))
-            return jsonify(error_response(result.get("error", "删除失败")))
-        except Exception as e:
-            self.logger.error(f"删除对话失败: {e}")
-            return error_response("删除失败", str(e))
-
-    def record_last_conversation(self):
-        """记录上次退出时的会话"""
-        try:
-            data = request.get_json()
-            session_id = data.get("session_id", "")
-            self.body.record_last_conversation(session_id)
-            return jsonify(success_response(message="已记录"))
-        except Exception as e:
-            self.logger.error(f"记录上次会话失败: {e}")
-            return error_response("记录失败", str(e))
-
-    def get_last_conversation(self):
-        """获取上次退出时的会话"""
-        try:
-            session_id = self.body.get_last_conversation()
-            return jsonify(success_response(data={"session_id": session_id}))
-        except Exception as e:
-            self.logger.error(f"获取上次会话失败: {e}")
-            return error_response("获取失败", str(e))
-
-    def open_conversation(self):
-        """打开指定标题的对话"""
-        try:
-            data = request.get_json()
-            title = data.get("title", "")
-            result = self.body.open_conversation(title)
-            if result:
-                return jsonify(success_response(data=result))
-            return error_response("对话不存在")
-        except Exception as e:
-            self.logger.error(f"打开对话失败: {e}")
-            return error_response("打开失败", str(e))
-
+    # 获取智能体记忆内容
     def get_memory(self):
         """获取智能体记忆内容"""
         try:
@@ -411,6 +290,190 @@ class ChatAPI:
             self.logger.error(f"获取记忆失败: {e}")
             return error_response("获取失败", str(e))
 
+    # 流式输出智能体回复
+    def _stream_generator(
+        self,
+        session_id: str,
+        user_text: str,
+        positive_files: List[str],
+        detect_files: List[str],
+    ):
+        """流式输出智能体回复
+
+        Args:
+            session_id: 会话ID
+            user_text: 用户输入的文本
+            positive_files: 用户上传的正样本文件列表
+            detect_files: 用户上传的待检测文件列表
+
+        Yields:
+            str: 流式输出的内容，包含状态标记和具体的文本内容
+        """
+        try:
+            for chunk in self.body.process_message_stream(
+                session_id, user_text, positive_files, detect_files
+            ):
+                yield chunk
+
+            # 获取Token使用情况和是否需要压缩短期记忆
+            token_usage = self.body.get_token_usage()
+            should_compress = self.body.memory_manager.should_compress()
+
+            metadata = json.dumps(
+                {"token_usage": token_usage, "should_compress": should_compress},
+                ensure_ascii=False,
+            )
+            yield f"\n\n[ZERO_METADATA]{metadata}[/ZERO_METADATA]"
+
+        except Exception as e:
+            self.logger.error(f"流式输出异常: {e}")
+            yield f"[ERROR]{str(e)}[/ERROR]"
+
+    ###################################################################
+    # 会话管理
+    ###################################################################
+    # 获取会话信息
+    def get_session_info(self, session_id: str):
+        """获取会话信息"""
+        try:
+            if session_id in self.sessions:
+                return jsonify(success_response(data=self.sessions[session_id]))
+            return error_response("会话不存在")
+        except Exception as e:
+            self.logger.error(f"获取会话信息失败: {e}")
+            return error_response("获取失败", str(e))
+
+    # 结束会话
+    def end_session(self, session_id: str):
+        """结束会话"""
+        try:
+            self.body.end_session(session_id)
+            if session_id in self.sessions:
+                del self.sessions[session_id]
+            return jsonify(success_response(message="会话已结束"))
+        except Exception as e:
+            self.logger.error(f"结束会话失败: {e}")
+            return error_response("结束失败", str(e))
+
+    # 获取会话列表（支持搜索）
+    def get_conversations(self):
+        """获取会话列表（支持搜索）"""
+        try:
+            keyword = request.args.get("keyword", "")
+            conversations = self.body.get_conversations(keyword=keyword)
+            return jsonify(success_response(data=conversations))
+        except Exception as e:
+            self.logger.error(f"获取会话列表失败: {e}")
+            return error_response("获取失败", str(e))
+
+    # 创建新会话
+    def create_conversation(self):
+        """创建新对话"""
+        try:
+            data = request.get_json(silent=True)
+            title = data.get("title") if isinstance(data, dict) else None
+            result = self.body.create_conversation(title)
+            if result.get("success"):
+                return jsonify(success_response(data=result))
+            return error_response(result.get("error", "创建失败"))
+        except Exception as e:
+            self.logger.error(f"创建对话失败: {e}")
+            return error_response("创建失败", str(e))
+
+    # 获取会话历史记录（支持分页）
+    def get_conversation_history(self, session_id: str):
+        """获取会话历史记录（支持分页）"""
+        try:
+            limit = int(request.args.get("limit", 3))
+            offset = int(request.args.get("offset", 0))
+            history = self.body.get_conversation_history(session_id, limit, offset)
+            if history:
+                return jsonify(success_response(data=history))
+            return error_response("会话不存在")
+        except Exception as e:
+            self.logger.error(f"获取会话历史失败: {e}")
+            return error_response("获取失败", str(e))
+
+    # 获取完整会话历史记录
+    def get_full_conversation_history(self, session_id: str):
+        """获取完整会话历史"""
+        try:
+            history = self.body.get_full_conversation_history(session_id)
+            if history:
+                return jsonify(success_response(data=history))
+            return error_response("会话不存在")
+        except Exception as e:
+            self.logger.error(f"获取完整会话历史失败: {e}")
+            return error_response("获取失败", str(e))
+
+    # 更新会话标题
+    def update_conversation_title(self):
+        """更新会话标题"""
+        try:
+            data = request.get_json()
+            session_id = data.get("session_id", "")
+            title = data.get("title", "")
+
+            result = self.body.update_conversation_title(session_id, title)
+            if result.get("success"):
+                return jsonify(success_response(data=result))
+            return jsonify(error_response(result.get("error", "更新失败")))
+        except Exception as e:
+            self.logger.error(f"更新会话标题失败: {e}")
+            return error_response("更新失败", str(e))
+
+    # 删除会话（移动到trash）
+    def delete_conversation(self, session_id: str):
+        """删除对话（移动到trash）"""
+        try:
+            result = self.body.delete_conversation(session_id)
+            if result.get("success"):
+                return jsonify(success_response(message=result.get("message")))
+            return jsonify(error_response(result.get("error", "删除失败")))
+        except Exception as e:
+            self.logger.error(f"删除对话失败: {e}")
+            return error_response("删除失败", str(e))
+
+    # 记录上次退出时的会话
+    def record_last_conversation(self):
+        """记录上次退出时的会话"""
+        try:
+            data = request.get_json()
+            session_id = data.get("session_id", "")
+            self.body.record_last_conversation(session_id)
+            return jsonify(success_response(message="已记录"))
+        except Exception as e:
+            self.logger.error(f"记录上次会话失败: {e}")
+            return error_response("记录失败", str(e))
+
+    # 获取上次退出时的会话
+    def get_last_conversation(self):
+        """获取上次退出时的会话"""
+        try:
+            session_id = self.body.get_last_conversation()
+            return jsonify(success_response(data={"session_id": session_id}))
+        except Exception as e:
+            self.logger.error(f"获取上次会话失败: {e}")
+            return error_response("获取失败", str(e))
+
+    # 打开指定标题的会话
+    def open_conversation(self):
+        """打开指定标题的对话"""
+        try:
+            data = request.get_json()
+            title = data.get("title", "")
+            result = self.body.open_conversation(title)
+            if result:
+                return jsonify(success_response(data=result))
+            return error_response("对话不存在")
+        except Exception as e:
+            self.logger.error(f"打开对话失败: {e}")
+            return error_response("打开失败", str(e))
+
+    ###################################################################
+    # 语音对话
+    ###################################################################
+    # 语音转文字接口
     def speech_to_text(self):
         """语音转文字接口
 
@@ -510,6 +573,7 @@ class ChatAPI:
             self.logger.error(f"语音转文字异常堆栈:\n{traceback.format_exc()}")
             return error_response("语音转文字失败", str(e), 500)
 
+    # 保存音频文件到memory文件夹
     def save_audio_to_memory(self, audio_data, filename, chat_id):
         """保存音频文件到memory文件夹
 

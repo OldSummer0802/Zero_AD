@@ -14,7 +14,7 @@ import time
 import json
 import subprocess
 import requests
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Iterator, List
 
 
 class QwenVLManager:
@@ -161,3 +161,87 @@ class QwenVLManager:
             self.get_model_info()
 
         return True
+
+    def call_model_stream(
+        self,
+        messages: List[Dict],
+        tools: List[Dict] = None,
+        max_tokens: int = 8192,
+        temperature: float = 0.4,
+        top_p: float = 0.4,
+        frequency_penalty: float = 0.0,
+        presence_penalty: float = 0.0,
+    ) -> Iterator[str]:
+        """调用Qwen-VL模型生成响应（流式）
+
+        Args:
+            messages: 消息列表，包含系统提示词、历史消息和当前用户消息
+            tools: 工具列表，用于工具调用
+            max_tokens: 最大生成token数
+            temperature: 温度参数
+            top_p: top-p采样参数
+            frequency_penalty: 频率惩罚
+            presence_penalty: 出现惩罚
+
+        Returns:
+            Iterator[str]: 流式响应迭代器
+        """
+        try:
+            base_url = f"{self.service_url}/chat/completions"
+            
+            params = {
+                "model": "qwen3-vl",
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "top_p": top_p,
+                "frequency_penalty": frequency_penalty,
+                "presence_penalty": presence_penalty,
+                "stream": True,
+            }
+
+            if tools:
+                params["tools"] = tools
+                params["tool_choice"] = "auto"
+
+            if self.logger:
+                self.logger.info(f"调用Qwen-VL模型(流式): model=qwen3-vl, max_tokens={max_tokens}, temperature={temperature}")
+                self.logger.info(f"消息数: {len(messages)}")
+                if tools:
+                    self.logger.info(f"工具数: {len(tools)}")
+
+            response = requests.post(
+                base_url,
+                json=params,
+                timeout=self.timeout,
+                stream=True,
+            )
+
+            if response.status_code == 200:
+                for line in response.iter_lines():
+                    if line:
+                        try:
+                            line_str = line.decode('utf-8').strip()
+                            if line_str.startswith('data:'):
+                                data_str = line_str[5:].strip()
+                                if data_str == '[DONE]':
+                                    break
+                                data = json.loads(data_str)
+                                
+                                choices = data.get('choices', [])
+                                if choices:
+                                    delta = choices[0].get('delta', {})
+                                    content = delta.get('content', '')
+                                    if content:
+                                        yield content
+                        except json.JSONDecodeError:
+                            continue
+            else:
+                if self.logger:
+                    self.logger.error(f"模型调用失败: HTTP {response.status_code}, response={response.text[:500]}")
+                yield ""
+
+        except Exception as e:
+            if self.logger:
+                self.logger.error(f"调用模型失败: {e}")
+            yield ""

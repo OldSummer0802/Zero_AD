@@ -23,6 +23,7 @@ from storage import RecordStore, DatabaseManager
 from api import DetectAPI, ChatAPI, ResultAPI, ReviewAPI
 
 
+# 自定义请求类，支持大批量文件上传
 class BatchUploadRequest(Request):
     """自定义请求类，支持大批量文件上传
 
@@ -48,6 +49,7 @@ class BatchUploadRequest(Request):
         cls.max_form_memory_size = config.MAX_FORM_MEMORY_SIZE
 
 
+# 检查指定HTTP服务是否可用
 def check_service(
     host: str, port: int, timeout: int = 3, endpoint: str = "/health"
 ) -> bool:
@@ -71,6 +73,7 @@ def check_service(
         return False
 
 
+# 启动Qwen-VL多模态大模型服务
 def start_qwen_vl_service(config, logger):
     """启动Qwen-VL多模态大模型服务
 
@@ -95,7 +98,7 @@ def start_qwen_vl_service(config, logger):
 
     logger.info("Qwen-VL服务未启动，尝试启动...")
     try:
-        # 构建启动脚本路径
+        # Qwen-VL服务启动脚本路径
         script_path = os.path.join(config.BASE_DIR, "scripts", "start_qwenvl_vllm.sh")
         if os.path.exists(script_path):
             # 使用subprocess后台启动服务
@@ -104,9 +107,10 @@ def start_qwen_vl_service(config, logger):
             )
             logger.info(f"已启动Qwen-VL服务脚本: {script_path}")
 
-            # 循环等待服务启动，最多等待（30次 * 2秒）
+            # 循环等待服务启动，最多等待150次（300秒）
             for i in range(150):
                 time.sleep(2)
+
                 if check_service(
                     config.QWEN_VL_HOST, config.QWEN_VL_PORT, endpoint="/v1/models"
                 ):
@@ -148,7 +152,7 @@ def start_grounding_dino_service(config, logger):
 
     logger.info("Grounding DINO服务未启动，尝试启动...")
     try:
-        # 构建服务脚本路径
+        # Grounding DINO服务脚本路径
         service_path = os.path.join(
             config.BASE_DIR, "service", "groundingdino_service.py"
         )
@@ -170,9 +174,10 @@ def start_grounding_dino_service(config, logger):
             )
             logger.info(f"已启动Grounding DINO服务: {service_path}")
 
-            # 循环等待服务启动，最多等待（30次 * 2秒）
+            # 循环等待服务启动，最多等待150次（300秒）
             for i in range(150):
                 time.sleep(2)
+
                 if check_service(
                     config.GROUNDING_DINO_HOST, config.GROUNDING_DINO_PORT
                 ):
@@ -203,9 +208,7 @@ def start_asr_service(config, logger):
     Returns:
         bool: 服务启动成功返回True，失败返回False
     """
-    logger.info(
-        f"检查ASR服务状态: http://{config.ASR_HOST}:{config.ASR_PORT}"
-    )
+    logger.info(f"检查ASR服务状态: http://{config.ASR_HOST}:{config.ASR_PORT}")
 
     # 先检查服务是否已在运行
     if check_service(config.ASR_HOST, config.ASR_PORT):
@@ -214,10 +217,8 @@ def start_asr_service(config, logger):
 
     logger.info("ASR服务未启动，尝试启动...")
     try:
-        # 构建服务脚本路径
-        service_path = os.path.join(
-            config.BASE_DIR, "service", "asr_service.py"
-        )
+        # ASR服务脚本路径
+        service_path = os.path.join(config.BASE_DIR, "service", "asr_service.py")
         if os.path.exists(service_path):
             # 使用subprocess后台启动服务，传递配置参数
             subprocess.Popen(
@@ -236,9 +237,10 @@ def start_asr_service(config, logger):
             )
             logger.info(f"已启动ASR服务: {service_path}")
 
-            # 循环等待服务启动，最多等待（30次 * 2秒）
+            # 循环等待服务启动，最多等待150次（300秒）
             for i in range(150):
                 time.sleep(2)
+
                 if check_service(config.ASR_HOST, config.ASR_PORT):
                     logger.info("ASR服务启动成功")
                     return True
@@ -254,6 +256,7 @@ def start_asr_service(config, logger):
         return False
 
 
+# 注册应用路由
 def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
     """注册应用路由
 
@@ -261,18 +264,23 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
 
     Args:
         app: Flask应用实例
-        detect_api: 检测API实例
-        chat_api: 对话API实例
-        result_api: 结果API实例
-        review_api: 复核API实例
+        detect_api: 普通模式：故障检测API实例
+        chat_api: 智能体模式：对话API实例
+        result_api: 普通模式：故障检测结果展示API实例
+        review_api: 普通模式：故障检测结果复核API实例
         config: 配置对象
     """
 
+    ########################################################
+    # 辅助路由
+    ########################################################
+    # 首页
     @app.route("/")
     def index():
         """首页路由 - 渲染检测入口页面"""
         return render_template("index.html")
 
+    # 访问上传的文件
     @app.route("/uploads/<path:filename>")
     def serve_uploads(filename):
         """上传文件访问路由 - 提供上传文件的静态访问
@@ -282,6 +290,16 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
         """
         return send_from_directory(config.UPLOADS_DIR, filename)
 
+    # 智能体模式对话页面
+    @app.route("/agent")
+    def agent_page():
+        """智能体模式页面路由 - 渲染智能体对话页面（待开发）"""
+        return render_template("agent.html")
+
+    ########################################################
+    # 普通模式
+    ########################################################
+    # 普通模式-检测结果展示
     @app.route("/results")
     def results():
         """检测结果页面路由 - 渲染检测结果列表页
@@ -301,6 +319,7 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
 
         return render_template("results.html", results=result_data, timestamp=timestamp)
 
+    # 普通模式-检测结果详情
     @app.route("/detail/<string:timestamp>/<int:result_id>")
     def detail(timestamp, result_id):
         """检测详情页面路由 - 渲染单张图片的检测详情页
@@ -347,16 +366,13 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
 
         return render_template("detail.html", result=detail_data, timestamp=timestamp)
 
-    @app.route("/agent")
-    def agent_page():
-        """智能体模式页面路由 - 渲染智能体对话页面（待开发）"""
-        return render_template("agent.html")
-
+    # 普通模式-系统库管理页面
     @app.route("/library")
     def library_page():
         """库管理页面路由 - 渲染故障库/漏报库/误报库管理页面"""
         return render_template("library.html")
 
+    # 普通模式-故障检测
     @app.route("/api/detect", methods=["POST"])
     def detect():
         """检测API接口 - 执行故障检测
@@ -366,109 +382,137 @@ def _register_routes(app, detect_api, chat_api, result_api, review_api, config):
         """
         return detect_api.detect()
 
-    @app.route("/api/chat", methods=["POST"])
-    def chat():
-        """智能体对话API接口 - 处理智能体对话请求"""
-        return chat_api.chat()
-
-    @app.route("/api/chat/token-usage", methods=["GET"])
-    def chat_token_usage():
-        """获取Token使用情况API接口"""
-        return chat_api.get_token_usage()
-
-    @app.route("/api/chat/compress", methods=["POST"])
-    def chat_compress():
-        """手动压缩短期记忆API接口"""
-        return chat_api.compress_memory()
-
-    @app.route("/api/chat/feedback", methods=["POST"])
-    def chat_feedback():
-        """用户反馈API接口 - 记录用户对智能体回复的反馈"""
-        return chat_api.feedback()
-
-    @app.route("/api/chat/model-info", methods=["GET"])
-    def chat_model_info():
-        """获取模型信息API接口 - 返回模型最大上下文窗口大小"""
-        return chat_api.get_model_info()
-
-    @app.route("/api/chat/conversations", methods=["GET", "POST"])
-    def chat_conversations():
-        """获取会话列表或创建新对话API接口"""
-        if request.method == 'GET':
-            return chat_api.get_conversations()
-        else:
-            return chat_api.create_conversation()
-
-    @app.route("/api/chat/conversations/<string:session_id>", methods=["GET", "DELETE"])
-    def chat_conversation(session_id):
-        """获取会话历史记录或删除对话API接口"""
-        if request.method == 'GET':
-            return chat_api.get_conversation_history(session_id)
-        else:
-            return chat_api.delete_conversation(session_id)
-
-    @app.route("/api/chat/conversations/<string:session_id>/full", methods=["GET"])
-    def chat_full_conversation_history(session_id):
-        """获取完整会话历史记录API接口"""
-        return chat_api.get_full_conversation_history(session_id)
-
-    @app.route("/api/chat/conversations/<string:session_id>/title", methods=["PUT"])
-    def chat_update_title(session_id):
-        """更新会话标题API接口"""
-        return chat_api.update_conversation_title()
-
-    @app.route("/api/chat/conversations/open", methods=["POST"])
-    def chat_open_conversation():
-        """打开指定标题的对话API接口"""
-        return chat_api.open_conversation()
-
-    @app.route("/api/chat/last-conversation", methods=["GET", "POST"])
-    def chat_last_conversation():
-        """获取或记录上次退出时的会话API接口"""
-        if request.method == 'GET':
-            return chat_api.get_last_conversation()
-        else:
-            return chat_api.record_last_conversation()
-
-    @app.route("/api/chat/memory", methods=["GET"])
-    def chat_memory():
-        """获取智能体记忆内容API接口"""
-        return chat_api.get_memory()
-
-    @app.route("/api/waiting-content", methods=["GET"])
-    def waiting_content():
-        """等待内容API接口 - 获取检测等待时展示的内容（笑话/典故等）"""
-        return detect_api.get_waiting_content()
-
-    @app.route("/api/speech-to-text", methods=["POST"])
-    def speech_to_text():
-        """语音转文字API接口 - 将音频文件转换为文本"""
-        return chat_api.speech_to_text()
-
+    # 普通模式-检测结果确认入库
     @app.route("/api/review/confirm", methods=["POST"])
     def review_confirm():
         """确认入库API接口 - 将检测结果确认为故障并入库"""
         return review_api.confirm_fault()
 
+    # 普通模式-检测结果批量确认入库
     @app.route("/api/review/batch-confirm", methods=["POST"])
     def review_batch_confirm():
         """批量确认入库API接口 - 将当前页的异常结果批量确认为故障并入库"""
         return review_api.batch_confirm_fault()
 
+    # 普通模式-检测结果漏报入库
     @app.route("/api/review/missed", methods=["POST"])
     def review_missed():
         """漏报入库API接口 - 标记为漏报并加入漏报库和故障库"""
         return review_api.missed_report()
 
+    # 普通模式-检测结果误报入库
     @app.route("/api/review/false", methods=["POST"])
     def review_false():
         """误报入库API接口 - 标记为误报并加入误报库"""
         return review_api.false_alarm()
 
+    # 普通模式-系统库数据查询
     @app.route("/api/library", methods=["GET"])
     def get_library():
         """库数据查询API接口 - 获取指定类型的库数据"""
         return review_api.get_library_data()
+
+    # 普通模式-获取故障检测时前端显示的等待内容
+    @app.route("/api/waiting-content", methods=["GET"])
+    def waiting_content():
+        """等待内容API接口 - 获取检测等待时展示的内容（笑话/典故等）"""
+        return detect_api.get_waiting_content()
+
+    ########################################################
+    # 智能体模式
+    ########################################################
+    # 智能体模式-对话
+    @app.route("/api/chat", methods=["POST"])
+    def chat():
+        """智能体对话API接口 - 处理智能体对话请求"""
+        return chat_api.chat()
+
+    # 智能体模式-获取Token使用情况
+    @app.route("/api/chat/token-usage", methods=["GET"])
+    def chat_token_usage():
+        """获取Token使用情况API接口"""
+        return chat_api.get_token_usage()
+
+    # 智能体模式-手动压缩短期记忆
+    @app.route("/api/chat/compress", methods=["POST"])
+    def chat_compress():
+        """手动压缩短期记忆API接口"""
+        return chat_api.compress_memory()
+
+    # 智能体模式-用户反馈
+    @app.route("/api/chat/feedback", methods=["POST"])
+    def chat_feedback():
+        """用户反馈API接口 - 记录用户对智能体回复的反馈"""
+        return chat_api.feedback()
+
+    # 智能体模式-获取模型信息
+    @app.route("/api/chat/model-info", methods=["GET"])
+    def chat_model_info():
+        """获取模型信息API接口 - 返回模型最大上下文窗口大小"""
+        return chat_api.get_model_info()
+
+    # 智能体模式-获取会话列表或创建新对话
+    @app.route("/api/chat/conversations", methods=["GET", "POST"])
+    def chat_conversations():
+        """获取会话列表或创建新对话API接口"""
+        if request.method == "GET":
+            return chat_api.get_conversations()
+        else:
+            return chat_api.create_conversation()
+
+    # 智能体模式-获取会话历史记录或删除对话
+    @app.route("/api/chat/conversations/<string:session_id>", methods=["GET", "DELETE"])
+    def chat_conversation(session_id):
+        """获取会话历史记录或删除对话API接口"""
+        if request.method == "GET":
+            return chat_api.get_conversation_history(session_id)
+        else:
+            return chat_api.delete_conversation(session_id)
+
+    # 智能体模式-结束会话
+    @app.route("/api/chat/conversations/<string:session_id>/end", methods=["POST"])
+    def chat_end_session(session_id):
+        """结束会话API接口"""
+        return chat_api.end_session(session_id)
+
+    # 智能体模式-获取完整会话历史记录
+    @app.route("/api/chat/conversations/<string:session_id>/full", methods=["GET"])
+    def chat_full_conversation_history(session_id):
+        """获取完整会话历史记录API接口"""
+        return chat_api.get_full_conversation_history(session_id)
+
+    # 智能体模式-更新会话标题
+    @app.route("/api/chat/conversations/<string:session_id>/title", methods=["PUT"])
+    def chat_update_title(session_id):
+        """更新会话标题API接口"""
+        return chat_api.update_conversation_title(session_id)
+
+    # 智能体模式-打开指定标题的对话
+    @app.route("/api/chat/conversations/open", methods=["POST"])
+    def chat_open_conversation():
+        """打开指定标题的对话API接口"""
+        return chat_api.open_conversation()
+
+    # 智能体模式-获取或记录上次退出时的会话
+    @app.route("/api/chat/last-conversation", methods=["GET", "POST"])
+    def chat_last_conversation():
+        """获取或记录上次退出时的会话API接口"""
+        if request.method == "GET":
+            return chat_api.get_last_conversation()
+        else:
+            return chat_api.record_last_conversation()
+
+    # 智能体模式-获取智能体记忆内容
+    @app.route("/api/chat/memory", methods=["GET"])
+    def chat_memory():
+        """获取智能体记忆内容API接口"""
+        return chat_api.get_memory()
+
+    # 智能体模式-语音转文字
+    @app.route("/api/speech-to-text", methods=["POST"])
+    def speech_to_text():
+        """语音转文字API接口 - 将音频文件转换为文本"""
+        return chat_api.speech_to_text()
 
 
 def create_app(env: str = "default"):
@@ -490,7 +534,7 @@ def create_app(env: str = "default"):
     # 加载配置
     config = get_config(env)
 
-    # 从配置初始化自定义请求类参数
+    # 自定义请求类 支持大规模批量上传文件
     BatchUploadRequest.init_from_config(config)
 
     # 创建Flask应用
@@ -499,7 +543,7 @@ def create_app(env: str = "default"):
     app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
     CORS(app)  # 启用跨域支持
 
-    # 确保上传目录存在
+    # 确保文件上传目录存在
     FileHelper.ensure_dir(config.UPLOADS_DIR)
 
     # 初始化日志系统
@@ -513,19 +557,33 @@ def create_app(env: str = "default"):
 
     # 启动相关依赖服务
     logger.info("=== 启动相关服务 ===")
-    start_qwen_vl_service(config, logger)
-    start_grounding_dino_service(config, logger)
-    start_asr_service(config, logger)
-    logger.info("=== 服务启动检查完成 ===")
+    # qwen-vl 服务
+    qwen_vl_ready = start_qwen_vl_service(config, logger)
+    if not qwen_vl_ready:
+        logger.error("Qwen-VL服务启动失败，无法启动主程序，退出系统")
+        raise SystemExit("Qwen-VL服务启动失败，系统退出")
+    # grounding-dino 服务
+    grounding_dino_ready = start_grounding_dino_service(config, logger)
+    if not grounding_dino_ready:
+        logger.error("Grounding DINO服务启动失败，无法启动主程序，退出系统")
+        raise SystemExit("Grounding DINO服务启动失败，系统退出")
+    # asr 服务
+    asr_ready = start_asr_service(config, logger)
+    if not asr_ready:
+        logger.error("ASR服务启动失败，无法启动主程序，退出系统")
+        raise SystemExit("ASR服务启动失败，系统退出")
+    logger.info("=== 所有服务启动成功 ===")
 
     # 初始化存储层
     storage = RecordStore()
 
     # 初始化各API业务类
-    detect_api = DetectAPI(config, logger, storage)
-    chat_api = ChatAPI(config, logger)
-    result_api = ResultAPI(config, logger, storage)
-    review_api = ReviewAPI(config, logger)
+    # 普通模式
+    detect_api = DetectAPI(config, logger, storage)  # 故障检测
+    result_api = ResultAPI(config, logger, storage)  # 检测结果展示
+    review_api = ReviewAPI(config, logger)  # 检测结果审核入库
+    # 智能体模式
+    chat_api = ChatAPI(config, logger)  # 智能体对话
 
     # 注册所有路由
     _register_routes(app, detect_api, chat_api, result_api, review_api, config)
@@ -538,11 +596,14 @@ def create_app(env: str = "default"):
 if __name__ == "__main__":
     """主程序入口
 
-    启动Flask开发服务器，监听配置中指定的地址和端口。
+    启动Flask服务器，监听配置中指定的地址和端口。
     生产环境建议使用Gunicorn或uWSGI部署。
     """
+    # 加载系统配置
     config = get_config("default")
+    # 创建Flask应用实例
     app = create_app("default")
+    # 启动Flask服务器
     app.run(
         debug=config.DEBUG,
         host=config.HOST,

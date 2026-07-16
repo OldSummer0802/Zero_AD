@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Patchcore 异常检测服务模块
+普通模式-Patchcore 异常检测服务模块
 
 本模块封装了 Patchcore 无监督异常检测算法，用于工业缺陷检测场景。
 
@@ -37,6 +37,7 @@ from anomalib.models import Patchcore
 from anomalib.engine import Engine
 
 
+# 普通模式-Patchcore 异常检测服务模块
 class PatchcoreService:
     """Patchcore 无监督异常检测服务类
 
@@ -152,8 +153,8 @@ class PatchcoreService:
         # 验证输入目录是否存在
         if not os.path.isdir(normal_images_dir) or not os.path.isdir(test_images_dir):
             if self.logger:
-                self.logger.warning(
-                    f"Patchcore检测：目录不存在 - normal={normal_images_dir}, test={test_images_dir}"
+                self.logger.error(
+                    f"普通模式-Patchcore检测：目录不存在 - normal={normal_images_dir}, test={test_images_dir}"
                 )
             return results
 
@@ -172,24 +173,24 @@ class PatchcoreService:
         # 验证样本数量
         if not normal_files or not test_files:
             if self.logger:
-                self.logger.warning(
-                    f"Patchcore检测：正样本或测试样本为空 - normal={len(normal_files)}, test={len(test_files)}"
+                self.logger.error(
+                    f"普通模式-Patchcore检测：正样本或测试样本为空 - normal={len(normal_files)}, test={len(test_files)}"
                 )
             return results
 
         try:
             if self.logger:
                 self.logger.info(
-                    f"Patchcore检测：开始初始化，正样本数={len(normal_files)}，测试样本数={len(test_files)}"
+                    f"普通模式-Patchcore检测：开始初始化，正样本数={len(normal_files)}，测试样本数={len(test_files)}"
                 )
 
-            # 构建数据集模块，使用 anomalib 的 Folder 数据格式
+            # 构建故障检测数据集
             datamodule = Folder(
                 name="custom",
                 root=normal_images_dir,
                 normal_dir=normal_images_dir,
                 abnormal_dir=None,  # 无监督模式，不需要异常样本
-                mask_dir=None,  # 不需要掩码标签
+                mask_dir=None,  # 无监督模式，不需要掩码标签
                 train_batch_size=self.config.PATCHCORE_BATCH_SIZE,
                 eval_batch_size=self.config.PATCHCORE_BATCH_SIZE,
                 seed=self.config.PATCHCORE_SEED,  # 随机种子，保证可复现性
@@ -197,7 +198,7 @@ class PatchcoreService:
             datamodule.setup()
 
             if self.logger:
-                self.logger.info("Patchcore检测：初始化模型")
+                self.logger.info("普通模式-Patchcore检测：初始化模型")
 
             # 初始化 Patchcore 模型
             model = Patchcore(
@@ -214,14 +215,13 @@ class PatchcoreService:
             )
 
             if self.logger:
-                self.logger.info("Patchcore检测：开始训练特征库")
+                self.logger.info("普通模式-Patchcore检测：开始训练特征库")
 
             # 训练模型（构建特征记忆库）
             # 对于 Patchcore，fit 过程主要是提取正常样本的特征并构建记忆库
             engine.fit(model=model, datamodule=datamodule)
-
             if self.logger:
-                self.logger.info("Patchcore检测：训练完成，开始推理")
+                self.logger.info("普通模式-Patchcore检测：训练完成，开始推理")
 
             # 逐个处理测试图片
             for img_filename in test_files:
@@ -274,18 +274,22 @@ class PatchcoreService:
 
                 if self.logger:
                     self.logger.info(
-                        f"Patchcore检测：{img_filename} - {status}，置信度={max_confidence:.4f}"
+                        f"普通模式-Patchcore检测：{img_filename} - {status}，置信度={max_confidence:.4f}"
                     )
 
             if self.logger:
-                self.logger.info(f"Patchcore检测：完成，共检测{len(results)}张图片")
+                self.logger.info(
+                    f"普通模式-Patchcore检测：完成，共检测{len(results)}张图片"
+                )
 
         except Exception as e:
             # 记录异常信息
             if self.logger:
-                self.logger.error(f"Patchcore检测失败: {str(e)}", exc_info=True)
+                self.logger.error(
+                    f"普通模式-Patchcore检测失败: {str(e)}", exc_info=True
+                )
             else:
-                print(f"Patchcore检测失败: {str(e)}")
+                print(f"普通模式-Patchcore检测失败: {str(e)}")
                 import traceback
 
                 traceback.print_exc()

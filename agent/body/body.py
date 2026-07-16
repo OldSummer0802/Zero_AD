@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Zero智能体身体
+Zero智能体主体
 
 负责整体智能体流程的控制、流转、容错等：
 - 流程控制：协调大脑、记忆、工具、技能的协作
 - 容错机制：超时控制、降级策略、异常处理
-- 对话存档：记录对话到json文件，文件名=对话标题
+- 对话存档：记录对话到json文件，文件名=对话标题名
 """
 
 import os
@@ -16,27 +16,28 @@ import time
 import re
 from datetime import datetime
 from typing import List, Dict, Any, Optional
-
 from ..brain import ZeroBrain
 from ..memory import MemoryManager
 
 
 class ZeroBody:
-    """Zero智能体身体"""
+    """Zero智能体主体"""
 
     def __init__(self, config, logger=None):
         # 系统配置对象
         self.config = config
         # 系统日志记录器
         self.logger = logger
-        # 组装智能体大脑
-        self.brain = ZeroBrain(config, logger)
-        # 组装智能体记忆管理器
-        self.memory_manager = self.brain.get_memory_manager()
         # 对话字典，键为对话标题，值为对话对象
         self.conversations = {}
         # 初始化对话存档目录
         self._init_conversation_dir()
+        # 组装智能体大脑
+        # 传递self作为body引用
+        # 双向互动 ，大脑可以调用身体，身体也可以调用大脑
+        self.brain = ZeroBrain(config, logger, self)
+        # 组装智能体记忆管理器
+        self.memory_manager = self.brain.get_memory_manager()
 
     # 初始化对话存档目录
     def _init_conversation_dir(self):
@@ -467,6 +468,58 @@ class ZeroBody:
                 self.logger.error(f"读取上次会话失败: {e}")
         return None
 
+    # 记录用户反馈（点赞/踩）
+    def record_feedback(self, session_id: str, msg_id: str, feedback: str):
+        """记录用户反馈（点赞/踩）
+
+        Args:
+            session_id: 会话ID
+            msg_id: 消息ID
+            feedback: 反馈类型（'accurate'表示点赞，'inaccurate'表示踩）
+        """
+        if session_id not in self.conversations:
+            if self.logger:
+                self.logger.error(f"会话不存在: {session_id}")
+            return
+
+        conversation = self.conversations[session_id]
+        if "user_feedback" not in conversation:
+            conversation["user_feedback"] = {}
+
+        conversation["user_feedback"][msg_id] = {
+            "feedback": feedback,
+            "timestamp": datetime.now().isoformat(),
+        }
+
+        self._save_conversation(session_id)
+
+        if self.logger:
+            self.logger.info(
+                f"用户反馈已记录: session_id={session_id}, msg_id={msg_id}, feedback={feedback}"
+            )
+
+    # 结束会话
+    def end_session(self, session_id: str):
+        """结束会话
+
+        Args:
+            session_id: 会话ID
+        """
+        if session_id not in self.conversations:
+            if self.logger:
+                self.logger.error(f"会话不存在: {session_id}")
+            return
+
+        conversation = self.conversations[session_id]
+        conversation["end_time"] = datetime.now().isoformat()
+
+        self._save_conversation(session_id)
+
+        if self.logger:
+            self.logger.info(
+                f"会话已结束: session_id={session_id}, title={conversation.get('title')}"
+            )
+
     ########################################################
     # 记忆管理
     ########################################################
@@ -476,9 +529,27 @@ class ZeroBody:
         return self.memory_manager
 
     # 压缩短期记忆
-    def compress_memory(self) -> Dict[str, Any]:
-        """压缩短期记忆"""
-        return self.memory_manager.compress_short_term_memory()
+    def compress_memory(self, force: bool = True) -> Dict[str, Any]:
+        """压缩短期记忆
+
+        Args:
+            force: 是否强制压缩（手动压缩时设为True，不检查阈值限制）
+
+        Returns:
+            压缩结果
+        """
+        if self.logger:
+            self.logger.info(f"===== 开始压缩短期记忆 =====")
+            self.logger.info(f"压缩模式: {'手动强制压缩' if force else '自动压缩'}")
+        result = self.memory_manager.compress_short_term_memory(force=force)
+        if self.logger:
+            if result.get("success"):
+                self.logger.info(f"短期记忆压缩成功: {result}")
+            else:
+                self.logger.info(
+                    f"短期记忆压缩未执行: {result.get('reason', '未知原因')}"
+                )
+        return result
 
     ########################################################
     # tokens管理
@@ -488,6 +559,7 @@ class ZeroBody:
         """获取token使用情况"""
         return self.memory_manager.get_token_usage()
 
+    # 获取模型最大上下文窗口大小
     def get_max_context_length(self) -> int:
         """获取模型最大上下文窗口大小"""
         try:
@@ -499,142 +571,304 @@ class ZeroBody:
             return getattr(self.config, "AGENT_MAX_MODEL_LEN", 8192)
 
     ########################################################
-    # 智能体大脑
+    # 智能体大脑 处理用户消息
     ########################################################
-    # 调用智能体大脑处理用户消息
+    # 非流式处理
     def process_message(
-        self, session_id: str, user_message: str, user_files: List[str] = None
+        self,
+        session_id: str,
+        user_message: str,
+        positive_files: List[str] = None,
+        detect_files: List[str] = None,
     ) -> Dict[str, Any]:
         """处理用户消息
 
         Args:
             session_id: 会话ID
             user_message: 用户消息
-            user_files: 用户上传的文件列表
+            positive_files: 用户上传的正样本文件列表
+            detect_files: 用户上传的待检测文件列表
 
         Returns:
             处理结果
         """
         if session_id not in self.conversations:
+            if self.logger:
+                self.logger.error(f"会话不存在: {session_id}")
             return {"success": False, "error": "会话不存在"}
 
         try:
-            max_history_rounds = getattr(self.config, "AGENT_HISTORY_ROUNDS", 1)
+            positive_files = positive_files or []
+            detect_files = detect_files or []
+
+            if self.logger:
+                self.logger.info(f"===== 开始非流式处理用户消息 =====")
+                self.logger.info(f"会话ID: {session_id}")
+                self.logger.info(
+                    f"用户消息: {user_message[:100]}..."
+                    if len(user_message) > 100
+                    else f"用户消息: {user_message}"
+                )
+                self.logger.info(f"正样本文件数量: {len(positive_files)}")
+                self.logger.info(f"待检测文件数量: {len(detect_files)}")
+                if positive_files:
+                    self.logger.info(f"正样本文件列表: {positive_files}")
+                if detect_files:
+                    self.logger.info(f"待检测文件列表: {detect_files}")
+
+            # 获取历史对话记录
+            max_history_rounds = getattr(self.config, "AGENT_HISTORY_ROUNDS", 5)
             history = self.conversations[session_id]["messages"][
                 -max_history_rounds * 2 :
             ]
+            if self.logger:
+                self.logger.info(f"使用历史对话轮数: {max_history_rounds}")
+                self.logger.info(f"历史消息数: {len(history)}")
+
+            # 思考并生成响应（非流式）
             think_result = self.brain.think(
-                user_message, user_files, session_id, history
+                user_message, positive_files, detect_files, session_id, history
             )
-            # 后处理结果，添加到对话历史中
+
+            if self.logger:
+                if think_result.get("success"):
+                    self.logger.info(
+                        f"响应长度: {len(think_result.get('response', ''))}"
+                    )
+                    self.logger.info(f"动作类型: {think_result.get('action', 'chat')}")
+                else:
+                    self.logger.error(f"思考失败: {think_result.get('error', '')}")
+
+            # 正常消息返回的后处理
             if think_result.get("success"):
+                # 记录用户消息和助手响应
                 response = think_result.get("response", "")
+                all_files = positive_files + detect_files
 
-                self.conversations[session_id]["messages"].append(
-                    {
-                        "role": "user",
-                        "content": user_message,
-                        "files": user_files or [],
-                        "timestamp": datetime.now().isoformat(),
-                    }
+                # 提取工具调用信息
+                tool_calls = []
+                tool_call_matches = re.findall(
+                    r"<tool_call>\s*(\{.*?\})\s*</tool_call>", response, re.DOTALL
                 )
+                for tc_match in tool_call_matches:
+                    try:
+                        tool_call_json = json.loads(tc_match)
+                        tool_calls.append(
+                            {
+                                "name": tool_call_json.get("name", ""),
+                                "arguments": tool_call_json.get("arguments", {}),
+                            }
+                        )
+                    except Exception as e:
+                        if self.logger:
+                            self.logger.error(f"解析工具调用信息失败: {e}")
 
-                self.conversations[session_id]["messages"].append(
-                    {
-                        "role": "assistant",
-                        "content": response,
-                        "action": think_result.get("action", "chat"),
-                        "timestamp": datetime.now().isoformat(),
-                    }
-                )
-                # 添加到短期记忆
+                # 清理响应内容中的工具调用标签
+                clean_response = re.sub(
+                    r"<tool_call>[\s\S]*?</tool_call>", "", response
+                ).strip()
+
+                user_msg_entry = {
+                    "role": "user",
+                    "content": user_message,
+                    "files": all_files,
+                    "positive_files": positive_files,
+                    "detect_files": detect_files,
+                    "timestamp": datetime.now().isoformat(),
+                }
+                self.conversations[session_id]["messages"].append(user_msg_entry)
+
+                assistant_msg_entry = {
+                    "role": "assistant",
+                    "content": clean_response if clean_response else response,
+                    "action": think_result.get("action", "chat"),
+                    "timestamp": datetime.now().isoformat(),
+                }
+                if tool_calls:
+                    assistant_msg_entry["tool_calls"] = tool_calls
+
+                self.conversations[session_id]["messages"].append(assistant_msg_entry)
+                if self.logger:
+                    self.logger.info(f"消息已添加到对话历史")
+                    self.logger.info(
+                        f"当前对话消息总数: {len(self.conversations[session_id]['messages'])}"
+                    )
+
+                # 记录短期记忆
                 self.memory_manager.add_short_term_memory(
-                    user_message, response, user_files
+                    user_message, response, all_files
                 )
+                if self.logger:
+                    self.logger.info(f"消息已添加到短期记忆")
+
                 # 保存对话记录
                 self._save_conversation(session_id)
+
+                token_usage = self.memory_manager.get_token_usage()
+                should_compress = self.memory_manager.should_compress()
+                if self.logger:
+                    self.logger.info(f"Token使用情况: {token_usage}")
+                    self.logger.info(f"是否需要压缩记忆: {should_compress}")
 
                 return {
                     "success": True,
                     "response": response,
                     "action": think_result.get("action"),
                     "data": think_result.get("data"),
-                    "token_usage": self.memory_manager.get_token_usage(),
-                    "should_compress": self.memory_manager.should_compress(),
+                    "token_usage": token_usage,
+                    "should_compress": should_compress,
                 }
 
             return think_result
 
         except Exception as e:
             if self.logger:
-                self.logger.error(f"处理用户消息: {user_message} 失败: {e}")
+                self.logger.error(f"处理用户消息失败: {e}", exc_info=True)
             return {
                 "success": False,
                 "error": str(e),
-                "response": getattr(self.config, "AGENT_EMPTY_RESPONSE", "呃，Zero走神了@_@，请重新对我说。"),
+                "response": getattr(
+                    self.config,
+                    "AGENT_EMPTY_RESPONSE",
+                    "呃，Zero走神了@_@，请重新对我说。",
+                ),
             }
 
-    # 流式处理用户消息
+    # 流式处理
     def process_message_stream(
-        self, session_id: str, user_message: str, user_files: List[str] = None
+        self,
+        session_id: str,
+        user_message: str,
+        positive_files: List[str] = None,
+        detect_files: List[str] = None,
     ):
         """处理用户消息（流式）
 
         Args:
             session_id: 会话ID
             user_message: 用户消息
-            user_files: 用户上传的文件列表
+            positive_files: 用户上传的正样本文件列表
+            detect_files: 用户上传的待检测文件列表
 
         Yields:
             流式输出的内容
         """
         if session_id not in self.conversations:
+            if self.logger:
+                self.logger.error(f"会话不存在: {session_id}")
             yield "[ERROR]会话不存在[/ERROR]"
             return
 
         try:
-            max_history_rounds = getattr(self.config, "AGENT_HISTORY_ROUNDS", 1)
+            positive_files = positive_files or []
+            detect_files = detect_files or []
+
+            if self.logger:
+                self.logger.info("===== 开始流式处理用户消息 =====")
+                self.logger.info(f"会话ID: {session_id}")
+                self.logger.info(f"用户消息: {user_message}")
+                self.logger.info(f"正样本文件数量: {len(positive_files)}")
+                self.logger.info(f"待检测文件数量: {len(detect_files)}")
+
+            # 获取历史对话记录
+            max_history_rounds = getattr(self.config, "AGENT_HISTORY_ROUNDS", 5)
             history = self.conversations[session_id]["messages"][
                 -max_history_rounds * 2 :
             ]
+            if self.logger:
+                self.logger.info(f"使用历史对话轮数: {max_history_rounds}")
+                self.logger.info(f"传递给智能体的历史消息数: {len(history)}")
 
+            # 思考并生成响应（流式）
             full_response = ""
+            chunk_count = 0
+            tool_calls = []
 
             for chunk in self.brain.think_stream(
-                user_message, user_files, session_id, history
+                user_message, positive_files, detect_files, session_id, history
             ):
+                chunk_count += 1
                 yield chunk
 
+                # 产生了最终回复
                 if not chunk.startswith("["):
                     full_response += chunk
+                else:
+                    if self.logger:
+                        self.logger.info(f"流式输出: {chunk}...")
+                    # 提取工具调用信息
+                    tool_call_match = re.search(
+                        r"\[TOOL_CALL\]([\s\S]*?)\[/TOOL_CALL\]", chunk
+                    )
+                    if tool_call_match:
+                        try:
+                            tool_call_data = json.loads(tool_call_match.group(1))
+                            if isinstance(tool_call_data, list):
+                                tool_calls.extend(tool_call_data)
+                            elif isinstance(tool_call_data, dict):
+                                tool_calls.append(tool_call_data)
+                        except Exception as e:
+                            if self.logger:
+                                self.logger.error(f"解析工具调用信息失败: {e}")
+            if self.logger:
+                self.logger.info("流式响应结束")
+                self.logger.info(f"完整响应长度: {len(full_response)}")
+                self.logger.info(f"工具调用数量: {len(tool_calls)}")
 
-            if not full_response.strip():
-                full_response = getattr(self.config, "AGENT_EMPTY_RESPONSE", "呃，Zero走神了@_@，请重新对我说。")
-            # 添加到对话历史中
+            # 清理响应内容中的工具调用标签，确保content只包含最终回复
+            clean_response = re.sub(
+                r"<tool_call>[\s\S]*?</tool_call>", "", full_response
+            ).strip()
+            if not clean_response:
+                if self.logger:
+                    self.logger.error("响应为空，使用默认提示语")
+                clean_response = getattr(
+                    self.config,
+                    "AGENT_EMPTY_RESPONSE",
+                    "呃，Zero走神了@_@，请重新对我说。",
+                )
+
+            # 记录用户消息和智能体回复到对话记录文件中
+            all_files = positive_files + detect_files
             self.conversations[session_id]["messages"].append(
                 {
                     "role": "user",
                     "content": user_message,
-                    "files": user_files or [],
+                    "files": all_files,
+                    "positive_files": positive_files,
+                    "detect_files": detect_files,
                     "timestamp": datetime.now().isoformat(),
                 }
             )
-            self.conversations[session_id]["messages"].append(
-                {
-                    "role": "assistant",
-                    "content": full_response,
-                    "action": "chat",
-                    "timestamp": datetime.now().isoformat(),
-                }
-            )
-            # 添加到短期记忆
+            assistant_msg = {
+                "role": "assistant",
+                "content": clean_response,
+                "action": "chat",
+                "timestamp": datetime.now().isoformat(),
+            }
+            if tool_calls:
+                assistant_msg["tool_calls"] = tool_calls
+            self.conversations[session_id]["messages"].append(assistant_msg)
+            if self.logger:
+                self.logger.info("智能体对话消息已添加到对话历史")
+                self.logger.info(
+                    f"当前对话消息总数: {len(self.conversations[session_id]['messages'])}"
+                )
+
+            # 更新短期记忆
             self.memory_manager.add_short_term_memory(
-                user_message, full_response, user_files
+                user_message, clean_response, all_files
             )
+            if self.logger:
+                self.logger.info("智能体对话消息已更新到短期记忆")
+
             # 保存对话记录
             self._save_conversation(session_id)
 
+            if self.logger:
+                self.logger.info("===== 流式处理完成 =====")
+
         except Exception as e:
             if self.logger:
-                self.logger.error(f"处理消息失败: {e}")
+                self.logger.error("智能体流式处理消息失败: {e}", exc_info=True)
             yield f"[ERROR]{str(e)}[/ERROR]"

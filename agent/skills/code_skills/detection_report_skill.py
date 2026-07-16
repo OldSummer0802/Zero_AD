@@ -10,51 +10,57 @@ import os
 import json
 from datetime import datetime
 from typing import List, Dict, Any
+from ..base_skill import BaseSkill
 
 
-class DetectionReportSkill:
-    """检测报告生成技能"""
+class DetectionReportSkill(BaseSkill):
+    skill_name = "detection_report"
+    skill_display_name = "检测报告生成"
+    skill_description = "根据检测结果生成pdf/xlsx/txt/md等格式的报告"
+    skill_keywords = ["生成报告", "检测报告", "分析报告", "汇总结果"]
+    skill_version = "1.0.0"
+    required_tools = []
 
-    def __init__(self, config, logger=None):
-        self.config = config
-        self.logger = logger
+    skill_params = {
+        "type": "object",
+        "required": ["results"],
+        "properties": {
+            "results": {
+                "type": "array",
+                "description": "检测结果列表"
+            },
+            "report_type": {
+                "type": "string",
+                "description": "报告类型 'pdf', 'xlsx', 'txt', 'md'",
+                "default": "md"
+            }
+        }
+    }
+
+    def __init__(self, config=None, logger=None, tool_executor=None, body=None, **kwargs):
+        super().__init__(config, logger, tool_executor, body, **kwargs)
         self.report_dir = os.path.join(config.BASE_DIR, 'outputs')
         os.makedirs(self.report_dir, exist_ok=True)
 
-    def generate_report(self, results: List[Dict[str, Any]], 
-                       report_type: str = 'md') -> Dict[str, Any]:
-        """生成检测报告
+    def run(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        results = params["results"]
+        report_type = params.get("report_type", "md")
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        report_name = f"detection_report_{timestamp}"
 
-        Args:
-            results: 检测结果列表
-            report_type: 报告类型 'pdf', 'xlsx', 'txt', 'md'
+        if report_type == 'md':
+            return self._generate_md_report(results, report_name)
+        elif report_type == 'txt':
+            return self._generate_txt_report(results, report_name)
+        elif report_type == 'xlsx':
+            return self._generate_xlsx_report(results, report_name)
+        elif report_type == 'pdf':
+            return self._generate_pdf_report(results, report_name)
+        else:
+            return {'success': False, 'error': '不支持的报告类型'}
 
-        Returns:
-            报告生成结果
-        """
-        try:
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            report_name = f"detection_report_{timestamp}"
-
-            if report_type == 'md':
-                return self._generate_md_report(results, report_name)
-            elif report_type == 'txt':
-                return self._generate_txt_report(results, report_name)
-            elif report_type == 'xlsx':
-                return self._generate_xlsx_report(results, report_name)
-            elif report_type == 'pdf':
-                return self._generate_pdf_report(results, report_name)
-            else:
-                return {'success': False, 'error': '不支持的报告类型'}
-
-        except Exception as e:
-            if self.logger:
-                self.logger.error(f"生成报告失败: {e}")
-            return {'success': False, 'error': str(e)}
-
-    def _generate_md_report(self, results: List[Dict[str, Any]], 
+    def _generate_md_report(self, results: List[Dict[str, Any]],
                            report_name: str) -> Dict[str, Any]:
-        """生成Markdown报告"""
         content = f"# 零样本故障检测报告\n\n"
         content += f"**生成时间**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
         content += f"**检测总数**: {len(results)}\n\n"
@@ -84,9 +90,8 @@ class DetectionReportSkill:
             'content': content
         }
 
-    def _generate_txt_report(self, results: List[Dict[str, Any]], 
+    def _generate_txt_report(self, results: List[Dict[str, Any]],
                             report_name: str) -> Dict[str, Any]:
-        """生成TXT报告"""
         content = f"零样本故障检测报告\n\n"
         content += f"生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
         content += f"检测总数: {len(results)}\n"
@@ -118,9 +123,8 @@ class DetectionReportSkill:
             'content': content
         }
 
-    def _generate_xlsx_report(self, results: List[Dict[str, Any]], 
+    def _generate_xlsx_report(self, results: List[Dict[str, Any]],
                              report_name: str) -> Dict[str, Any]:
-        """生成Excel报告"""
         try:
             import openpyxl
             from openpyxl.styles import Font, Alignment, PatternFill
@@ -142,13 +146,13 @@ class DetectionReportSkill:
             for row, result in enumerate(results, 2):
                 ws.cell(row=row, column=1, value=row-1)
                 ws.cell(row=row, column=2, value=result.get('file_name', ''))
-                
+
                 status_cell = ws.cell(row=row, column=3, value=result.get('status', ''))
                 if result.get('status') == '异常':
                     status_cell.fill = abnormal_fill
                 else:
                     status_cell.fill = normal_fill
-                
+
                 ws.cell(row=row, column=4, value=result.get('confidence', 0))
                 ws.cell(row=row, column=5, value=result.get('description', ''))
 
@@ -169,9 +173,8 @@ class DetectionReportSkill:
         except Exception as e:
             return {'success': False, 'error': str(e)}
 
-    def _generate_pdf_report(self, results: List[Dict[str, Any]], 
+    def _generate_pdf_report(self, results: List[Dict[str, Any]],
                             report_name: str) -> Dict[str, Any]:
-        """生成PDF报告"""
         try:
             from reportlab.lib import colors
             from reportlab.lib.pagesizes import letter

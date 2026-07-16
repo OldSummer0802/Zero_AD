@@ -7,6 +7,7 @@
 该模块是整个配置系统的基石，所有环境特定的配置类都继承自此类。
 
 主要功能：
+- 从 JSON 配置文件加载配置项
 - 定义 Flask 应用的基础配置（主机、端口、调试模式等）
 - 配置文件上传相关的参数（最大内容长度、表单数量等）
 - 设置目录结构（上传目录、日志目录、模型目录等）
@@ -16,7 +17,12 @@
 - 配置 Grounding DINO 模型参数
 - 配置 Qwen-VL 模型参数
 - 配置提示词目录和等待内容切换间隔
+- 支持环境变量覆盖配置
 """
+
+import os
+import json
+from typing import Dict, Any, List
 
 
 class BaseConfig:
@@ -297,353 +303,202 @@ class BaseConfig:
     默认为 10 秒，用于前端展示等待动画时的内容轮换。
     """
 
+    def _load_json_config(self) -> Dict[str, Any]:
+        """从 JSON 配置文件加载配置"""
+        config_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "config",
+            "config.json",
+        )
+        if os.path.exists(config_path):
+            try:
+                with open(config_path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
+        return {}
+
+    def _apply_env_overrides(self, config_data: Dict[str, Any]) -> Dict[str, Any]:
+        """应用环境变量覆盖配置"""
+        overrides = {
+            "flask": {
+                "HOST": "APP_HOST",
+                "PORT": "APP_PORT",
+                "DEBUG": "APP_DEBUG",
+            },
+            "qwen_vl": {
+                "QWEN_VL_HOST": "QWEN_VL_HOST",
+                "QWEN_VL_PORT": "QWEN_VL_PORT",
+            },
+            "grounding_dino": {
+                "GROUNDING_DINO_HOST": "GROUNDING_DINO_HOST",
+                "GROUNDING_DINO_PORT": "GROUNDING_DINO_PORT",
+            },
+            "asr": {
+                "ASR_HOST": "ASR_HOST",
+                "ASR_PORT": "ASR_PORT",
+            },
+        }
+        for section, env_map in overrides.items():
+            if section in config_data:
+                for key, env_var in env_map.items():
+                    env_value = os.environ.get(env_var)
+                    if env_value is not None:
+                        config_data[section][key] = (
+                            int(env_value)
+                            if env_value.isdigit()
+                            else env_value.lower() == "true"
+                            if env_value.lower() in ["true", "false"]
+                            else env_value
+                        )
+        return config_data
+
     def __init__(self):
         """
         初始化配置基类。
 
         主要完成以下工作：
         1. 计算并设置项目根目录 BASE_DIR
-        2. 设置上传文件目录 UPLOADS_DIR
-        3. 设置日志文件目录 LOGS_DIR
-        4. 初始化模拟检测的异常描述列表 ABNORMAL_DESCS
-        5. 初始化模拟检测的正常描述列表 NORMAL_DESCS
-        6. 设置 Patchcore 模型相关配置
-        7. 设置 Grounding DINO 模型相关配置及模型目录
-        8. 设置 Qwen-VL 模型相关配置
-        9. 设置提示词目录 PROMPTS_DIR
-        10. 设置等待内容切换间隔 WAITING_CONTENT_INTERVAL
+        2. 从 JSON 配置文件加载配置
+        3. 应用环境变量覆盖配置
+        4. 设置目录结构（上传目录、日志目录、模型目录等）
+        5. 设置所有配置项到实例属性
 
         所有路径配置都基于当前文件位置自动计算，确保在不同部署环境下都能正确工作。
         """
-        import os
-
         # 设置基础目录
         self.BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        """
-        项目根目录，通过当前文件路径向上两级计算得出。
-        当前文件位于 config/base.py，向上两级即为项目根目录。
-        """
 
         self.UPLOADS_DIR = os.path.join(self.BASE_DIR, "uploads")
-        """
-        上传文件存储目录，路径为 BASE_DIR/uploads。
-        """
 
         self.LOGS_DIR = os.path.join(self.BASE_DIR, "logs")
-        """
-        日志文件存储目录，路径为 BASE_DIR/logs。
-        """
 
         self.DATABASE_PATH = os.path.join(self.BASE_DIR, "data", "database.sqlite")
-        """
-        SQLite数据库文件路径，路径为 BASE_DIR/data/database.sqlite。
-        """
 
-        # 设置模拟检测描述
-        self.ABNORMAL_DESCS = [
-            "检测到设备表面存在明显裂纹和磨损痕迹，符合预设的异常模式",
-            "发现设备部件有变形和腐蚀迹象，不符合正常状态",
-            "检测到关键部件出现划痕和异物附着，可能影响运行性能",
-            "表面漆层脱落，露出基底金属，属于外观缺陷",
-            "检测到表面凹陷形变，超出公差范围",
-        ]
-        """
-        模拟检测异常结果的描述文本列表。
-        包含 5 条不同的异常描述，覆盖裂纹、磨损、腐蚀、划痕、漆层脱落、凹陷等常见缺陷类型。
-        """
-
-        self.NORMAL_DESCS = [
-            "设备外观完整，无明显缺陷或异常痕迹",
-            "设备各部件均处于良好状态，未发现异常情况",
-            "检测结果良好，未发现异常",
-            "外观完好，各项指标符合正常标准",
-            "表面无划痕、无锈蚀，状态正常",
-        ]
-        """
-        模拟检测正常结果的描述文本列表。
-        包含 5 条不同的正常描述，从不同角度描述设备的良好状态。
-        """
-
-        # Patchcore模型配置
-        self.PATCHCORE_BACKBONE = "wide_resnet50_2"
-        """Patchcore 骨干网络名称，与类属性默认值一致。"""
-
-        self.PATCHCORE_NUM_NEIGHBORS = 6
-        """Patchcore K 近邻数量，与类属性默认值一致。"""
-
-        self.PATCHCORE_CORESET_SAMPLING_RATIO = 0.05
-        """Patchcore 核心集采样比例，与类属性默认值一致。"""
-
-        self.PATCHCORE_BATCH_SIZE = 16
-        """Patchcore 批处理大小，与类属性默认值一致。"""
-
-        self.PATCHCORE_SEED = 2026
-        """Patchcore 随机种子，与类属性默认值一致。"""
-
-        self.PATCHCORE_TEMP_DIR = "/tmp/patchcore_temp"
-        """Patchcore 临时文件目录，与类属性默认值一致。"""
-
-        self.PATCHCORE_HIGH_THRESHOLD = 0.7
-        """Patchcore 高置信度异常阈值，与类属性默认值一致。"""
-
-        self.PATCHCORE_LOW_THRESHOLD = 0.4
-        """Patchcore 低置信度异常阈值，与类属性默认值一致。"""
-
-        # Grounding DINO配置
-        self.GROUNDING_DINO_HOST = "localhost"
-        """Grounding DINO 服务主机地址，与类属性默认值一致。"""
-
-        self.GROUNDING_DINO_PORT = 8001
-        """Grounding DINO 服务端口号，与类属性默认值一致。"""
-
-        self.GROUNDING_DINO_THRESHOLD = 0.3
-        """Grounding DINO 检测阈值，与类属性默认值一致。"""
-
-        self.GROUNDING_DINO_MODEL_DIR = os.path.join(
-            self.BASE_DIR, "models", "grounding-dino-tiny"
-        )
-        """
-        Grounding DINO 模型文件目录。
-        路径为 BASE_DIR/models/grounding-dino-tiny，存放 tiny 版本的模型文件。
-        """
-
-        self.GROUNDING_DINO_HIGH_THRESHOLD = 0.6
-        """Grounding DINO 高置信度阈值，与类属性默认值一致。"""
-
-        self.GROUNDING_DINO_LOW_THRESHOLD = 0.4
-        """Grounding DINO 低置信度阈值，与类属性默认值一致。"""
-
-        # Qwen-VL配置
-        self.QWEN_VL_HOST = "localhost"
-        """Qwen-VL 服务主机地址，与类属性默认值一致。"""
-
-        self.QWEN_VL_PORT = 23333
-        """Qwen-VL 服务端口号，与类属性默认值一致。"""
-
-        self.QWEN_VL_TIMEOUT = 60
-        """Qwen-VL 请求超时时间，与类属性默认值一致。"""
-
-        self.QWEN_VL_ABNORMAL_CONFIDENCE = 1.0
-        """Qwen-VL 异常判定置信度，与类属性默认值一致。"""
-
-        # ASR语音识别服务配置
-        self.ASR_HOST = "localhost"
-        """ASR服务主机地址，与类属性默认值一致。"""
-
-        self.ASR_PORT = 8002
-        """ASR服务端口号，与类属性默认值一致。"""
-
-        self.ASR_TIMEOUT = 30
-        """ASR请求超时时间，与类属性默认值一致。"""
-
-        self.ASR_MODEL_DIR = os.path.join(self.BASE_DIR, "models", "SenseVoiceSmall")
-        """
-        ASR模型文件目录。
-        路径为BASE_DIR/models/SenseVoiceSmall。
-        """
-
-        # 提示词配置
         self.PROMPTS_DIR = os.path.join(self.BASE_DIR, "prompts")
-        """
-        提示词模板目录。
-        路径为 BASE_DIR/prompts，存放各类 AI 模型的提示词模板文件。
-        """
 
-        # 等待内容配置
-        self.WAITING_CONTENT_INTERVAL = 10  # 自动切换间隔（秒）
-        """
-        等待页面内容自动切换间隔，与类属性默认值一致。
-        单位为秒，默认 10 秒切换一次等待提示内容。
-        """
+        self.AGENT_MEMORY_DIR = os.path.join(self.BASE_DIR, "memory")
 
-        # ===== 智能体配置 =====
-        self.AGENT_SHORT_TERM_MEMORY_ROUNDS: int = 6
-        """
-        短期记忆保留的对话轮数。
-        默认值为 6 轮，超过此轮数后会触发压缩机制。
-        """
+        # 加载 JSON 配置
+        config_data = self._load_json_config()
+        config_data = self._apply_env_overrides(config_data)
 
-        self.AGENT_HISTORY_ROUNDS: int = 1
-        """
-        发送给大模型的历史对话轮数。
-        默认值为 1 轮（用户消息+AI回复），可根据需求调整。
-        """
+        # 应用 Flask 配置
+        flask_config = config_data.get("flask", {})
+        self.HOST = flask_config.get("HOST", "0.0.0.0")
+        self.PORT = flask_config.get("PORT", 5000)
+        self.DEBUG = flask_config.get("DEBUG", True)
+        self.MAX_CONTENT_LENGTH = flask_config.get("MAX_CONTENT_LENGTH", 10 * 1024 * 1024 * 1024)
 
-        self.AGENT_MAX_MODEL_LEN: int = 64000
-        """
-        Qwen-VL 模型的最大上下文窗口大小（token数）。
-        需要从模型服务启动时获取，这里设置默认值为64000（Qwen3-VL实际支持）。
-        """
+        # 应用请求配置
+        request_config = config_data.get("request", {})
+        self.MAX_FORM_PARTS = request_config.get("MAX_FORM_PARTS", 100000)
+        self.MAX_FORM_MEMORY_SIZE = request_config.get("MAX_FORM_MEMORY_SIZE", 400 * 1024 * 1024)
 
-        self.AGENT_MEMORY_COMPRESS_THRESHOLD: float = 0.7
-        """
-        短期记忆压缩阈值。
-        当短期记忆token数超过 MAX_MODEL_LEN 的此比例时，触发压缩。
-        默认值为 0.7（70%）。
-        """
+        # 应用模拟检测配置
+        simulation_config = config_data.get("simulation", {})
+        self.ABNORMAL_PROBABILITY = simulation_config.get("ABNORMAL_PROBABILITY", 0.3)
+        self.ABNORMAL_DESCS = simulation_config.get(
+            "ABNORMAL_DESCS",
+            [
+                "检测到设备表面存在明显裂纹和磨损痕迹，符合预设的异常模式",
+                "发现设备部件有变形和腐蚀迹象，不符合正常状态",
+                "检测到关键部件出现划痕和异物附着，可能影响运行性能",
+                "表面漆层脱落，露出基底金属，属于外观缺陷",
+                "检测到表面凹陷形变，超出公差范围",
+            ],
+        )
+        self.NORMAL_DESCS = simulation_config.get(
+            "NORMAL_DESCS",
+            [
+                "设备外观完整，无明显缺陷或异常痕迹",
+                "设备各部件均处于良好状态，未发现异常情况",
+                "检测结果良好，未发现异常",
+                "外观完好，各项指标符合正常标准",
+                "表面无划痕、无锈蚀，状态正常",
+            ],
+        )
 
-        self.AGENT_TOOL_TIMEOUT: int = 60
-        """
-        工具调用超时时间（秒）。
-        默认值为 60 秒。
-        """
+        # 应用日志配置
+        logging_config = config_data.get("logging", {})
+        self.LOG_LEVEL = logging_config.get("LOG_LEVEL", "INFO")
+        self.LOG_FORMAT = logging_config.get(
+            "LOG_FORMAT", "%(asctime)s [%(levelname)s] %(module)s.%(funcName)s: %(message)s"
+        )
+        self.LOG_DATE_FORMAT = logging_config.get("LOG_DATE_FORMAT", "%Y-%m-%d %H:%M:%S")
 
-        self.AGENT_MODEL_TIMEOUT: int = 120
-        """
-        模型调用超时时间（秒）。
-        默认值为 120 秒。
-        """
+        # 应用 Patchcore 配置
+        patchcore_config = config_data.get("patchcore", {})
+        self.PATCHCORE_BACKBONE = patchcore_config.get("PATCHCORE_BACKBONE", "wide_resnet50_2")
+        self.PATCHCORE_NUM_NEIGHBORS = patchcore_config.get("PATCHCORE_NUM_NEIGHBORS", 6)
+        self.PATCHCORE_CORESET_SAMPLING_RATIO = patchcore_config.get("PATCHCORE_CORESET_SAMPLING_RATIO", 0.05)
+        self.PATCHCORE_BATCH_SIZE = patchcore_config.get("PATCHCORE_BATCH_SIZE", 16)
+        self.PATCHCORE_SEED = patchcore_config.get("PATCHCORE_SEED", 2026)
+        self.PATCHCORE_TEMP_DIR = patchcore_config.get("PATCHCORE_TEMP_DIR", "/tmp/patchcore_temp")
+        self.PATCHCORE_HIGH_THRESHOLD = patchcore_config.get("PATCHCORE_HIGH_THRESHOLD", 0.7)
+        self.PATCHCORE_LOW_THRESHOLD = patchcore_config.get("PATCHCORE_LOW_THRESHOLD", 0.4)
 
-        self.AGENT_MAX_TOOL_CALL_ROUNDS: int = 3
-        """
-        最大工具调用循环轮次。
-        超过此轮次强制输出结果，避免死循环。
-        默认值为 3 轮。
-        """
+        # 应用 Grounding DINO 配置
+        gd_config = config_data.get("grounding_dino", {})
+        self.GROUNDING_DINO_HOST = gd_config.get("GROUNDING_DINO_HOST", "localhost")
+        self.GROUNDING_DINO_PORT = gd_config.get("GROUNDING_DINO_PORT", 8001)
+        self.GROUNDING_DINO_THRESHOLD = gd_config.get("GROUNDING_DINO_THRESHOLD", 0.3)
+        self.GROUNDING_DINO_HIGH_THRESHOLD = gd_config.get("GROUNDING_DINO_HIGH_THRESHOLD", 0.6)
+        self.GROUNDING_DINO_LOW_THRESHOLD = gd_config.get("GROUNDING_DINO_LOW_THRESHOLD", 0.4)
+        self.GROUNDING_DINO_MODEL_DIR = os.path.join(self.BASE_DIR, "models", "grounding-dino-tiny")
 
-        self.AGENT_SLEEP_START_HOUR: int = 22
-        """
-        长期记忆睡眠机制开始时间（小时）。
-        默认值为 22 点（晚上10点）。
-        """
+        # 应用 Qwen-VL 配置
+        qwen_vl_config = config_data.get("qwen_vl", {})
+        self.QWEN_VL_HOST = qwen_vl_config.get("QWEN_VL_HOST", "localhost")
+        self.QWEN_VL_PORT = qwen_vl_config.get("QWEN_VL_PORT", 23333)
+        self.QWEN_VL_TIMEOUT = qwen_vl_config.get("QWEN_VL_TIMEOUT", 60)
+        self.QWEN_VL_ABNORMAL_CONFIDENCE = qwen_vl_config.get("QWEN_VL_ABNORMAL_CONFIDENCE", 1.0)
 
-        self.AGENT_SLEEP_END_HOUR: int = 4
-        """
-        长期记忆睡眠机制结束时间（小时）。
-        默认值为 4 点（凌晨4点）。
-        """
+        # 应用 ASR 配置
+        asr_config = config_data.get("asr", {})
+        self.ASR_HOST = asr_config.get("ASR_HOST", "localhost")
+        self.ASR_PORT = asr_config.get("ASR_PORT", 8002)
+        self.ASR_TIMEOUT = asr_config.get("ASR_TIMEOUT", 30)
+        self.ASR_MODEL_DIR = os.path.join(self.BASE_DIR, "models", "SenseVoiceSmall")
 
-        self.AGENT_MEMORY_DIR: str = os.path.join(self.BASE_DIR, "memory")
-        """
-        记忆文件存储目录。
-        存放 MEMORY.md 和对话记录 JSON 文件。
-        路径为 BASE_DIR/memory。
-        """
+        # 应用等待内容配置
+        waiting_config = config_data.get("waiting", {})
+        self.WAITING_CONTENT_INTERVAL = waiting_config.get("WAITING_CONTENT_INTERVAL", 10)
 
-        self.AGENT_TOKENIZER_NAME: str = "Qwen/Qwen3-VL-8B-Instruct"
-        """
-        用于精确计算token数的分词器名称。
-        默认使用 Qwen3-VL 的分词器。
-        """
-
-        self.AGENT_MODEL_PARAMS: Dict[str, Any] = {
-            "model": "qwen3-vl",
-            "temperature": 0.4,
-            "max_tokens": 8192,
-            "top_p": 0.4,
-            "frequency_penalty": 1.2,
-            "presence_penalty": 1.2,
-        }
-        """
-        智能体模型调用参数配置。
-        包含temperature、max_tokens等参数，可根据需求调整。
-        """
-
-        self.AGENT_TOOLS: List[Dict[str, Any]] = [
+        # 应用智能体配置
+        agent_config = config_data.get("agent", {})
+        self.AGENT_SHORT_TERM_MEMORY_ROUNDS = agent_config.get("AGENT_SHORT_TERM_MEMORY_ROUNDS", 6)
+        self.AGENT_HISTORY_ROUNDS = agent_config.get("AGENT_HISTORY_ROUNDS", 5)
+        self.AGENT_MAX_MODEL_LEN = agent_config.get("AGENT_MAX_MODEL_LEN", 64000)
+        self.AGENT_VL_PATCH_SIZE = agent_config.get("AGENT_VL_PATCH_SIZE", 14)
+        self.AGENT_MEMORY_COMPRESS_THRESHOLD = agent_config.get("AGENT_MEMORY_COMPRESS_THRESHOLD", 0.5)
+        self.AGENT_TOOL_TIMEOUT = agent_config.get("AGENT_TOOL_TIMEOUT", 60)
+        self.AGENT_MODEL_TIMEOUT = agent_config.get("AGENT_MODEL_TIMEOUT", 300)
+        self.AGENT_MODEL_MAX_RETRIES = agent_config.get("AGENT_MODEL_MAX_RETRIES", 3)
+        self.AGENT_MODEL_RETRY_DELAY = agent_config.get("AGENT_MODEL_RETRY_DELAY", 2)
+        self.AGENT_MAX_TOOL_CALL_ROUNDS = agent_config.get("AGENT_MAX_TOOL_CALL_ROUNDS", 5)
+        self.MAX_HISTORY_ROUNDS = agent_config.get("MAX_HISTORY_ROUNDS", 5)
+        self.AGENT_SLEEP_START_HOUR = agent_config.get("AGENT_SLEEP_START_HOUR", 22)
+        self.AGENT_SLEEP_END_HOUR = agent_config.get("AGENT_SLEEP_END_HOUR", 4)
+        self.AGENT_TOKENIZER_NAME = agent_config.get("AGENT_TOKENIZER_NAME", "Qwen/Qwen3-VL-8B-Instruct")
+        self.AGENT_MEMORY_COMPRESS_RECENT_ROUNDS = agent_config.get("AGENT_MEMORY_COMPRESS_RECENT_ROUNDS", 3)
+        self.AGENT_MEMORY_COMPRESS_MAX_TOKENS = agent_config.get("AGENT_MEMORY_COMPRESS_MAX_TOKENS", 512)
+        self.AGENT_MEMORY_SEARCH_MAX_TOKENS = agent_config.get("AGENT_MEMORY_SEARCH_MAX_TOKENS", 100)
+        self.AGENT_EMPTY_RESPONSE = agent_config.get("AGENT_EMPTY_RESPONSE", "呃，Zero走神了@_@，请重新对我说。")
+        self.AGENT_TOOL_CALLING_MESSAGE = agent_config.get("AGENT_TOOL_CALLING_MESSAGE", "正在调用工具...")
+        self.AGENT_ERROR_RESPONSE = agent_config.get("AGENT_ERROR_RESPONSE", "抱歉，我暂时无法回答，请稍后再试。")
+        self.AGENT_TOOL_CALL_TAG = agent_config.get("AGENT_TOOL_CALL_TAG", "<tool_call>")
+        self.AGENT_TOOL_CALL_END_TAG = agent_config.get("AGENT_TOOL_CALL_END_TAG", "</tool_call>")
+        self.WEB_SEARCH_PROXY = agent_config.get("WEB_SEARCH_PROXY", "")
+        self.AGENT_MODEL_PARAMS = agent_config.get(
+            "AGENT_MODEL_PARAMS",
             {
-                "name": "search_library",
-                "description": "搜索故障库、漏报库、误报库，获取相关故障信息",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": {"type": "string", "description": "搜索关键词"},
-                        "limit": {
-                            "type": "integer",
-                            "description": "返回数量限制，默认5",
-                        },
-                        "library_type": {
-                            "type": "string",
-                            "description": "库类型，可选值：fault_library, missed_report_library, false_alarm_library, all",
-                        },
-                    },
-                    "required": ["query"],
-                },
+                "model": "qwen3-vl",
+                "temperature": 0.5,
+                "max_tokens": 8192,
+                "top_p": 0.5,
+                "frequency_penalty": 0.0,
+                "presence_penalty": 0.0,
             },
-            {
-                "name": "search_memory",
-                "description": "搜索短期记忆和长期记忆",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": {"type": "string", "description": "搜索关键词"},
-                        "limit": {
-                            "type": "integer",
-                            "description": "返回数量限制，默认5",
-                        },
-                    },
-                    "required": ["query"],
-                },
-            },
-            {
-                "name": "calculate",
-                "description": "执行数学计算",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "expression": {"type": "string", "description": "数学表达式"}
-                    },
-                    "required": ["expression"],
-                },
-            },
-            {
-                "name": "compress_memory",
-                "description": "对短期记忆进行压缩",
-                "parameters": {"type": "object", "properties": {}},
-            },
-        ]
-        """
-        智能体可使用的工具列表。
-        每个工具包含名称、描述和参数定义，用于动态生成系统提示词中的工具调用说明。
-        """
-
-        # ===== 智能体响应配置 =====
-        self.AGENT_EMPTY_RESPONSE: str = "呃，Zero走神了@_@，请重新对我说。"
-        """
-        模型返回空内容时的默认提示语。
-        当模型没有返回任何有效内容时，使用此文本作为兜底响应。
-        """
-
-        self.AGENT_TOOL_CALLING_MESSAGE: str = "正在调用工具..."
-        """
-        工具调用进行中的提示文本。
-        当模型输出工具调用时，作为assistant消息的content内容。
-        """
-
-        self.AGENT_ERROR_RESPONSE: str = "抱歉，我暂时无法回答，请稍后再试。"
-        """
-        模型调用异常时的错误提示语。
-        当模型调用发生异常或超时等错误时，使用此文本作为错误响应。
-        """
-
-        # ===== 智能体工具调用配置 =====
-        self.AGENT_TOOL_CALL_TAG: str = "<tool_call>"
-        """
-        Qwen格式工具调用的开始标签。
-        用于解析模型输出中的工具调用指令，默认值为"<tool_call>"。
-        """
-
-        self.AGENT_TOOL_CALL_END_TAG: str = "</tool_call>"
-        """
-        Qwen格式工具调用的结束标签。
-        用于解析模型输出中的工具调用指令，默认值为"</tool_call>"。
-        """
-
-        # ===== 智能体记忆配置 =====
-        self.AGENT_MEMORY_COMPRESS_RECENT_ROUNDS: int = 3
-        """
-        短期记忆压缩时保留的最近对话轮数。
-        压缩时只对更早的历史对话做压缩总结，保留最近此轮数的完整原文。
-        默认值为3轮。
-        """
-
-        self.AGENT_MEMORY_COMPRESS_MAX_TOKENS: int = 512
-        """
-        短期记忆压缩时生成摘要的最大token数。
-        默认值为512。
-        """
-
-        self.AGENT_MEMORY_SEARCH_MAX_TOKENS: int = 100
-        """
-        短期记忆搜索时模型返回的最大token数。
-        默认值为100。
-        """
+        )
+        self.AGENT_TOOLS = agent_config.get("AGENT_TOOLS", [])

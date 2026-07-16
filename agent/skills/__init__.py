@@ -9,8 +9,16 @@
 - Grounding DINO检测：调用系统中的Grounding DINO检测方法
 """
 
-from .detection_report_skill import DetectionReportSkill
-from .patchcore_detection_skill import PatchcoreDetectionSkill
-from .grounding_dino_skill import GroundingDinoSkill
+from .base_skill import BaseSkill
+from .skill_manager import SkillManager
+from .code_skills.detection_report_skill import DetectionReportSkill
+from .code_skills.patchcore_detection_skill import PatchcoreDetectionSkill
+from .code_skills.grounding_dino_skill import GroundingDinoSkill
 
-__all__ = ['DetectionReportSkill', 'PatchcoreDetectionSkill', 'GroundingDinoSkill']
+__all__ = [
+    'BaseSkill',
+    'SkillManager',
+    'DetectionReportSkill',
+    'PatchcoreDetectionSkill',
+    'GroundingDinoSkill'
+]

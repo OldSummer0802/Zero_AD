@@ -1,0 +1,328 @@
+{
+  "flask": {
+    "HOST": "0.0.0.0",
+    "PORT": 5000,
+    "DEBUG": true,
+    "MAX_CONTENT_LENGTH": 10737418240
+  },
+  "request": {
+    "MAX_FORM_PARTS": 100000,
+    "MAX_FORM_MEMORY_SIZE": 419430400
+  },
+  "simulation": {
+    "ABNORMAL_PROBABILITY": 0.3,
+    "ABNORMAL_DESCS": [
+      "检测到设备表面存在明显裂纹和磨损痕迹，符合预设的异常模式",
+      "发现设备部件有变形和腐蚀迹象，不符合正常状态",
+      "检测到关键部件出现划痕和异物附着，可能影响运行性能",
+      "表面漆层脱落，露出基底金属，属于外观缺陷",
+      "检测到表面凹陷形变，超出公差范围"
+    ],
+    "NORMAL_DESCS": [
+      "设备外观完整，无明显缺陷或异常痕迹",
+      "设备各部件均处于良好状态，未发现异常情况",
+      "检测结果良好，未发现异常",
+      "外观完好，各项指标符合正常标准",
+      "表面无划痕、无锈蚀，状态正常"
+    ]
+  },
+  "logging": {
+    "LOG_LEVEL": "INFO",
+    "LOG_FORMAT": "%(asctime)s [%(levelname)s] %(module)s.%(funcName)s: %(message)s",
+    "LOG_DATE_FORMAT": "%Y-%m-%d %H:%M:%S"
+  },
+  "patchcore": {
+    "PATCHCORE_BACKBONE": "wide_resnet50_2",
+    "PATCHCORE_NUM_NEIGHBORS": 6,
+    "PATCHCORE_CORESET_SAMPLING_RATIO": 0.05,
+    "PATCHCORE_BATCH_SIZE": 16,
+    "PATCHCORE_SEED": 2026,
+    "PATCHCORE_TEMP_DIR": "/tmp/patchcore_temp",
+    "PATCHCORE_HIGH_THRESHOLD": 0.7,
+    "PATCHCORE_LOW_THRESHOLD": 0.4
+  },
+  "grounding_dino": {
+    "GROUNDING_DINO_HOST": "localhost",
+    "GROUNDING_DINO_PORT": 8001,
+    "GROUNDING_DINO_THRESHOLD": 0.3,
+    "GROUNDING_DINO_HIGH_THRESHOLD": 0.6,
+    "GROUNDING_DINO_LOW_THRESHOLD": 0.4
+  },
+  "qwen_vl": {
+    "QWEN_VL_HOST": "localhost",
+    "QWEN_VL_PORT": 23333,
+    "QWEN_VL_TIMEOUT": 60,
+    "QWEN_VL_ABNORMAL_CONFIDENCE": 1.0
+  },
+  "asr": {
+    "ASR_HOST": "localhost",
+    "ASR_PORT": 8002,
+    "ASR_TIMEOUT": 30
+  },
+  "waiting": {
+    "WAITING_CONTENT_INTERVAL": 10
+  },
+  "agent": {
+    "AGENT_SHORT_TERM_MEMORY_ROUNDS": 6,
+    "AGENT_HISTORY_ROUNDS": 5,
+    "AGENT_MAX_MODEL_LEN": 64000,
+    "AGENT_VL_PATCH_SIZE": 14,
+    "AGENT_MEMORY_COMPRESS_THRESHOLD": 0.5,
+    "AGENT_TOOL_TIMEOUT": 60,
+    "AGENT_MODEL_TIMEOUT": 300,
+    "AGENT_MODEL_MAX_RETRIES": 3,
+    "AGENT_MODEL_RETRY_DELAY": 2,
+    "AGENT_MAX_TOOL_CALL_ROUNDS": 5,
+    "MAX_HISTORY_ROUNDS": 5,
+    "AGENT_SLEEP_START_HOUR": 22,
+    "AGENT_SLEEP_END_HOUR": 4,
+    "AGENT_TOKENIZER_NAME": "Qwen/Qwen3-VL-8B-Instruct",
+    "AGENT_MEMORY_COMPRESS_RECENT_ROUNDS": 3,
+    "AGENT_MEMORY_COMPRESS_MAX_TOKENS": 512,
+    "AGENT_MEMORY_SEARCH_MAX_TOKENS": 100,
+    "AGENT_EMPTY_RESPONSE": "呃，Zero走神了@_@，请重新对我说。",
+    "AGENT_TOOL_CALLING_MESSAGE": "正在调用工具...",
+    "AGENT_ERROR_RESPONSE": "抱歉，我暂时无法回答，请稍后再试。",
+    "AGENT_TOOL_CALL_TAG": "<tool_call>",
+    "AGENT_TOOL_CALL_END_TAG": "</tool_call>",
+    "WEB_SEARCH_PROXY": "",
+    "AGENT_MODEL_PARAMS": {
+      "model": "qwen3-vl",
+      "temperature": 0.5,
+      "max_tokens": 8192,
+      "top_p": 0.5,
+      "frequency_penalty": 0.0,
+      "presence_penalty": 0.0
+    },
+    "AGENT_TOOLS": [
+      {
+        "name": "search_library",
+        "description": "在系统的故障库、漏报库、误报库中搜索'description'故障描述字段包含指定关键词的记录",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {"type": "string", "description": "搜索关键词"},
+            "limit": {"type": "integer", "description": "每个库最多返回记录的数量限制，默认5"}
+          },
+          "required": ["query"]
+        }
+      },
+      {
+        "name": "search_memory",
+        "description": "在记忆中搜索和指定关键词相关的信息",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {"type": "string", "description": "搜索关键词"},
+            "limit": {"type": "integer", "description": "最多返回信息的数量限制，默认5"}
+          },
+          "required": ["query"]
+        }
+      },
+      {
+        "name": "calculate",
+        "description": "对表达式进行数学计算",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "expression": {"type": "string", "description": "要计算的数学表达式，如2*3+5或sin(3.14)"}
+          },
+          "required": ["expression"]
+        }
+      },
+      {
+        "name": "matrix_multiply",
+        "description": "矩阵乘法运算",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "matrix_a": {"type": "array", "description": "第一个矩阵，二维列表"},
+            "matrix_b": {"type": "array", "description": "第二个矩阵，二维列表"}
+          },
+          "required": ["matrix_a", "matrix_b"]
+        }
+      },
+      {
+        "name": "matrix_inverse",
+        "description": "矩阵求逆运算",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "matrix": {"type": "array", "description": "要求逆的矩阵，二维列表，必须是方阵"}
+          },
+          "required": ["matrix"]
+        }
+      },
+      {
+        "name": "search_history",
+        "description": "在和用户指定对话标题的历史对话记录中搜索包含指定关键词的对话记录",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {"type": "string", "description": "搜索关键词"},
+            "chat_title": {"type": "string", "description": "对话标题名，为None时搜索所有对话"},
+            "limit": {"type": "integer", "description": "最多返回记录的数量限制，默认5"}
+          },
+          "required": ["query", "chat_title"]
+        }
+      },
+      {
+        "name": "web_search",
+        "description": "通过互联网搜索指定关键词的信息，包括天气、新闻、人物、事件、知识问答等所有需要实时信息或外部知识的查询",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {"type": "string", "description": "搜索关键词"},
+            "limit": {"type": "integer", "description": "最多返回记录的数量限制，默认5"}
+          },
+          "required": ["query"]
+        }
+      },
+      {
+        "name": "get_current_time",
+        "description": "获取当前时间和日期的详细信息",
+        "parameters": {"type": "object", "properties": {}}
+      },
+      {
+        "name": "get_date",
+        "description": "获取格式化日期，如2026年7月1日",
+        "parameters": {"type": "object", "properties": {}}
+      },
+      {
+        "name": "get_time",
+        "description": "获取格式化时间，如17时29分30秒",
+        "parameters": {"type": "object", "properties": {}}
+      },
+      {
+        "name": "read_file",
+        "description": "读取系统内部指定路径的文本文件内容，例如配置文件、日志文件等。注意：用户对话时上传的图片或视频已经直接包含在发送的消息中，不需要再使用此工具读取",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "file_path": {"type": "string", "description": "系统文件路径"}
+          },
+          "required": ["file_path"]
+        }
+      },
+      {
+        "name": "write_file",
+        "description": "将内容写入outputs文件夹下的指定文件",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "content": {"type": "string", "description": "要写入的内容"},
+            "filename": {"type": "string", "description": "文件名"},
+            "subdir": {"type": "string", "description": "子目录（可选）"}
+          },
+          "required": ["content", "filename"]
+        }
+      },
+      {
+        "name": "search_files",
+        "description": "在指定路径的文件中搜索关键词（类似grep的功能）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "keyword": {"type": "string", "description": "搜索关键词"},
+            "search_path": {"type": "string", "description": "搜索路径，默认为项目根目录"},
+            "limit": {"type": "integer", "description": "返回条数限制，默认20"}
+          },
+          "required": ["keyword"]
+        }
+      },
+      {
+        "name": "list_files",
+        "description": "列出指定目录下的文件列表",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "dir_path": {"type": "string", "description": "目录路径，默认为项目根目录"},
+            "pattern": {"type": "string", "description": "文件匹配模式，默认*"}
+          }
+        }
+      },
+      {
+        "name": "crop_and_zoom",
+        "description": "裁剪并放大图片中指定的区域（需要图像文件路径和1000*1000坐标系下的裁剪坐标）",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "image_path": {"type": "string", "description": "图像文件路径"},
+            "x1": {"type": "integer", "description": "裁剪区域左上角x坐标"},
+            "y1": {"type": "integer", "description": "裁剪区域左上角y坐标"},
+            "x2": {"type": "integer", "description": "裁剪区域右下角x坐标"},
+            "y2": {"type": "integer", "description": "裁剪区域右下角y坐标"},
+            "zoom_factor": {"type": "integer", "description": "放大倍数，默认2"}
+          },
+          "required": ["image_path", "x1", "y1", "x2", "y2"]
+        }
+      },
+      {
+        "name": "compress_memory",
+        "description": "对短期记忆进行压缩",
+        "parameters": {"type": "object", "properties": {}}
+      },
+      {
+        "name": "save_memory",
+        "description": "保存长期记忆，当用户输入中有'记住'、'形成记忆'等要求进行记忆的信息时使用",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "content": {"type": "string", "description": "要记忆的内容"},
+            "memory_type": {"type": "string", "description": "记忆类型：'structured'（结构化）或 'unstructured'（非结构化），默认非结构化"},
+            "priority": {"type": "string", "description": "优先级：'high'（高）、'medium'（中）、'low'（低），默认高"},
+            "tags": {"type": "array", "description": "标签列表，用于分类和搜索"}
+          },
+          "required": ["content"]
+        }
+      },
+      {
+        "name": "save_structured_memory",
+        "description": "保存结构化长期记忆，存储键值对形式的信息",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "key": {"type": "string", "description": "键名"},
+            "value": {"type": "string", "description": "键值"},
+            "priority": {"type": "string", "description": "优先级"},
+            "tags": {"type": "array", "description": "标签列表"}
+          },
+          "required": ["key", "value"]
+        }
+      },
+      {
+        "name": "extract_and_save",
+        "description": "从内容中提取关键信息并保存到长期记忆",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "content": {"type": "string", "description": "需要提取信息的文本内容"}
+          },
+          "required": ["content"]
+        }
+      },
+      {
+        "name": "search_long_term_memory",
+        "description": "搜索长期记忆，查找与关键词相关的记忆信息",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {"type": "string", "description": "搜索关键词"},
+            "limit": {"type": "integer", "description": "返回数量限制，默认5"}
+          },
+          "required": ["query"]
+        }
+      },
+      {
+        "name": "compress_and_save",
+        "description": "压缩短期记忆并将关键信息保存到长期记忆",
+        "parameters": {"type": "object", "properties": {}}
+      },
+      {
+        "name": "get_current_conversation_title",
+        "description": "获取当前对话标题名",
+        "parameters": {"type": "object", "properties": {}}
+      }
+    ]
+  }
+}
